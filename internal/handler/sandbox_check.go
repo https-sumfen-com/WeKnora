@@ -125,6 +125,10 @@ func (h *SystemHandler) CheckSandboxConfig(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"code": 1, "msg": "沙箱配置不存在"})
 			return
 		}
+		if entity.Config != nil && entity.Config.PlatformManaged {
+			c.JSON(http.StatusForbidden, gin.H{"code": 1, "msg": "平台默认沙箱不能通过空间探测接口改写运行参数"})
+			return
+		}
 		stored = entity.Config
 		if incoming == nil {
 			incoming = stored

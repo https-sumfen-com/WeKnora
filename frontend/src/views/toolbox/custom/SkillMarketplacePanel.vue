@@ -7,7 +7,7 @@
     <template v-else>
       <div v-if="marketItems.length === 0" class="market-empty">
         <EmptyState icon="tools" :title="copy.emptyTitle" :description="copy.emptyDesc">
-          <t-button v-if="canManage" theme="primary" @click="$emit('open-custom-add')">
+          <t-button v-if="authStore.hasRole('admin')" theme="primary" @click="$emit('open-custom-add')">
             {{ copy.customAdd }}
           </t-button>
         </EmptyState>
@@ -150,28 +150,6 @@
       </template>
     </template>
 
-    <!-- 多沙箱选择弹窗 -->
-    <t-dialog
-      v-model:visible="sandboxPickerVisible"
-      :header="copy.sandboxDialogTitle"
-      :confirm-btn="{ content: copy.sandboxConfirm, loading: sandboxInstalling }"
-      :cancel-btn="{ content: copy.skipSandbox }"
-      width="440px"
-      @confirm="confirmSandboxInstall"
-      @cancel="skipSandboxInstall"
-      @close="skipSandboxInstall"
-    >
-      <p class="sandbox-picker-hint">
-        {{ copy.sandboxDialogDesc }}
-      </p>
-      <t-checkbox-group v-model="selectedSandboxIds" class="sandbox-picker-list">
-        <t-checkbox v-for="cfg in sandboxConfigs" :key="cfg.id" :value="cfg.id" class="sandbox-picker-item">
-          <span class="sandbox-picker-name">{{ cfg.name }}</span>
-          <span class="sandbox-picker-type">{{ cfg.sandbox_type }}</span>
-        </t-checkbox>
-      </t-checkbox-group>
-    </t-dialog>
-
     <!-- 技能详情抽屉 -->
     <t-drawer
       v-model:visible="detailVisible"
@@ -213,17 +191,7 @@
         <!-- 已安装沙箱概览 -->
         <div v-if="activeInstalledCatalog" class="detail-section detail-section--compact">
           <div class="detail-section__title">{{ copy.installStatusTitle }}</div>
-          <div v-if="activeInstalledCatalog.installations?.length" class="detail-chips">
-            <span
-              v-for="inst in activeInstalledCatalog.installations"
-              :key="inst.skill_id"
-              class="detail-chip detail-chip--success"
-            >
-              <t-icon name="check-circle" size="13px" />
-              <span>{{ inst.sandbox_config_name || inst.sandbox_config_id }}</span>
-            </span>
-          </div>
-          <span v-else class="detail-muted">{{ copy.registeredNotInSandbox }}</span>
+          <span class="detail-chip detail-chip--success">{{ copy.personalInstalled }}</span>
         </div>
 
         <!-- 包含文件 -->
@@ -280,23 +248,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
 import EmptyState from '@/components/EmptyState.vue'
 import { useAuthStore } from '@/stores/auth'
-import { useUIStore } from '@/stores/ui'
+import { usePersonalMarketplace } from './usePersonalMarketplace'
+import type { PersonalMarketplaceInstall } from '@/api/personal-marketplace'
 import {
-  installSkillCatalog,
-  listSkillCatalog,
-  registerSkillCatalogFromFile,
-  type SkillCatalogItem,
-} from '@/api/skill'
-import { listSandboxConfigs, type SandboxConfigRecord } from '@/api/system'
-import {
-  downloadMarketplaceSkillBundle,
   getMarketplaceSkillDetail,
   listMarketplaceSkills,
   type MarketplaceSkillDetail,
@@ -306,7 +267,6 @@ import {
   ALL_CATEGORY,
   extractCategories,
   filterMarketplaceItems,
-  findInstalledCatalogSkill,
   getMarketBadgePalette,
   getMarketInitial,
 } from './marketplaceHelpers'
@@ -324,9 +284,8 @@ const emit = defineEmits<{
 
 const { locale } = useI18n()
 const authStore = useAuthStore()
-const uiStore = useUIStore()
-
-const canManage = computed(() => authStore.hasRole('admin'))
+const personal = usePersonalMarketplace('skill')
+const canManage = computed(() => Boolean(authStore.currentUserId))
 
 const copy = computed(() => {
   const isZh = !locale.value || locale.value.toLowerCase().startsWith('zh')
@@ -343,8 +302,9 @@ const copy = computed(() => {
       withScripts: '含脚本',
       installAction: '一键添加',
       installedAction: '已安装，点击前往管理',
-      noPermission: '仅空间管理员可安装技能',
-      installNow: '一键安装',
+      noPermission: '请先登录个人账户',
+      installNow: '安装到我的账户',
+      personalInstalled: '已安装到我的账户 · 由平台提供沙箱',
       manageInstalled: '管理已安装',
       installed: '已安装',
       notInstalled: '未安装',
@@ -364,7 +324,7 @@ const copy = computed(() => {
       docTitle: '技能详细介绍 (SKILL.md)',
       loadingDoc: '加载技能说明...',
       bundleFilesLabel: '技能包文件',
-      installStatusTitle: '已部署沙箱',
+      installStatusTitle: '个人安装状态',
       registeredNotInSandbox: '已添加到空间目录，尚未装入沙箱',
     }
   }
@@ -380,8 +340,9 @@ const copy = computed(() => {
     withScripts: 'Scripts',
     installAction: 'Install',
     installedAction: 'Installed — manage',
-    noPermission: 'Only workspace admins can install skills',
-    installNow: 'Install Now',
+    noPermission: 'Sign in to your account first',
+    installNow: 'Install to My Account',
+    personalInstalled: 'Installed for my account · platform-managed runtime',
     manageInstalled: 'Manage Installed',
     installed: 'Installed',
     notInstalled: 'Not installed',
@@ -401,23 +362,16 @@ const copy = computed(() => {
     docTitle: 'Skill Guide (SKILL.md)',
     loadingDoc: 'Loading guide...',
     bundleFilesLabel: 'Bundle Files',
-    installStatusTitle: 'Deployed Sandboxes',
+    installStatusTitle: 'Personal Installation',
     registeredNotInSandbox: 'Registered in workspace catalog, not installed to any sandbox yet',
   }
 })
 
 const loading = ref(true)
 const marketItems = ref<MarketplaceSkillItem[]>([])
-const installedCatalog = ref<SkillCatalogItem[]>([])
-const sandboxConfigs = ref<SandboxConfigRecord[]>([])
 const selectedCategory = ref<string>(ALL_CATEGORY)
 const installingIds = ref<Set<string>>(new Set())
 
-// Multi-sandbox picker state
-const sandboxPickerVisible = ref(false)
-const sandboxInstalling = ref(false)
-const pendingCatalogId = ref<string | null>(null)
-const selectedSandboxIds = ref<string[]>([])
 
 // Detail drawer state
 const detailVisible = ref(false)
@@ -461,8 +415,8 @@ function iconStyle(item: MarketplaceSkillItem) {
   }
 }
 
-function installedFor(item: MarketplaceSkillItem): SkillCatalogItem | undefined {
-  return findInstalledCatalogSkill(item, installedCatalog.value)
+function installedFor(item: MarketplaceSkillItem): PersonalMarketplaceInstall | undefined {
+  return personal.rows.value.find((row) => row.marketplace_id === item.id)
 }
 
 function actionTooltip(item: MarketplaceSkillItem): string {
@@ -499,18 +453,9 @@ function goManageInstalled() {
 }
 
 async function refreshInstalled() {
-  try {
-    const [catRes, sbRes] = await Promise.all([
-      listSkillCatalog(),
-      listSandboxConfigs().catch(() => ({ data: [] as SandboxConfigRecord[] })),
-    ])
-    installedCatalog.value = Array.isArray(catRes?.data) ? catRes.data : []
-    sandboxConfigs.value = Array.isArray(sbRes?.data) ? sbRes.data : []
-    emit('installed-count', installedCatalog.value.length)
-  } catch {
-    // Keep existing snapshot on transient errors
-  }
+  await personal.refresh()
 }
+watch(() => personal.rows.value.length, (count) => emit('installed-count', count), { immediate: true })
 
 async function loadAll() {
   loading.value = true
@@ -543,70 +488,12 @@ async function handleInstall(item: MarketplaceSkillItem) {
   if (!canManage.value || installingIds.value.has(item.id)) return
   setInstalling(item.id, true)
   try {
-    // 1. Download skill zip from our read-only marketplace endpoint
-    const zipFile = await downloadMarketplaceSkillBundle(item.id)
-    // 2. Register into workspace catalog via official WeKnora API
-    const regRes = await registerSkillCatalogFromFile(zipFile)
-    const catalogId = regRes?.data?.id
-
-    // Refresh sandbox list & catalog count
-    await refreshInstalled()
-
-    if (!catalogId) {
-      MessagePlugin.success(copy.value.registeredSuccess)
-      return
-    }
-
-    // 3. Sandbox installation policy:
-    //    - 1 sandbox: auto-install via official API
-    //    - >1 sandboxes: prompt user to choose target sandboxes
-    //    - 0 sandboxes: keep registered and hint to configure sandbox
-    if (sandboxConfigs.value.length === 1) {
-      await installSkillCatalog(catalogId, [sandboxConfigs.value[0].id])
-      await refreshInstalled()
-      MessagePlugin.success(copy.value.installedSuccess)
-    } else if (sandboxConfigs.value.length > 1) {
-      pendingCatalogId.value = catalogId
-      selectedSandboxIds.value = sandboxConfigs.value.map((cfg) => cfg.id)
-      sandboxPickerVisible.value = true
-    } else {
-      MessagePlugin.info({
-        content: copy.value.registeredNoSandbox,
-        duration: 4500,
-      })
-    }
+    await personal.install(item.id)
+    MessagePlugin.success(copy.value.installedSuccess)
   } catch (err: any) {
     MessagePlugin.error(err?.message || copy.value.installFailed)
   } finally {
     setInstalling(item.id, false)
-  }
-}
-
-async function confirmSandboxInstall() {
-  const catalogId = pendingCatalogId.value
-  if (!catalogId || selectedSandboxIds.value.length === 0) {
-    skipSandboxInstall()
-    return
-  }
-  sandboxInstalling.value = true
-  try {
-    await installSkillCatalog(catalogId, [...selectedSandboxIds.value])
-    await refreshInstalled()
-    MessagePlugin.success(copy.value.installedSuccess)
-    sandboxPickerVisible.value = false
-    pendingCatalogId.value = null
-  } catch (err: any) {
-    MessagePlugin.error(err?.message || copy.value.installFailed)
-  } finally {
-    sandboxInstalling.value = false
-  }
-}
-
-function skipSandboxInstall() {
-  sandboxPickerVisible.value = false
-  pendingCatalogId.value = null
-  if (sandboxConfigs.value.length === 0) {
-    uiStore.openSettings('sandbox')
   }
 }
 

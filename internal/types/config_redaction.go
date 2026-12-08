@@ -277,6 +277,12 @@ func SandboxConfigForResponse(cfg *TenantSandboxConfig, maskSecrets bool) *Tenan
 		return nil
 	}
 	out := *cfg
+	if out.PlatformManaged && out.Docker != nil {
+		docker := *out.Docker
+		docker.Host = ""
+		docker.TLSCertPath = ""
+		out.Docker = &docker
+	}
 	if !maskSecrets {
 		return &out
 	}
@@ -328,6 +334,15 @@ func MergeSandboxConfigForUpdate(incoming, existing *TenantSandboxConfig) *Tenan
 		return nil
 	}
 	out := *incoming
+	// Platform provenance and skill definitions are never client writable.
+	out.PlatformManaged = false
+	out.PlatformDefaultEnabled = false
+	out.PlatformSkills = nil
+	if existing != nil {
+		out.PlatformManaged = existing.PlatformManaged
+		out.PlatformDefaultEnabled = existing.PlatformDefaultEnabled
+		out.PlatformSkills = existing.PlatformSkills
+	}
 
 	if out.Cube != nil {
 		cube := *out.Cube

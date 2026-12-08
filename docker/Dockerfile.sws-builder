@@ -1,0 +1,7 @@
+FROM 172.16.1.122/weknora/weknora-sandbox:2026.12.08.1
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential libsqlite3-dev && rm -rf /var/lib/apt/lists/*
+RUN curl --fail --location --retry 2 --connect-timeout 10 https://go.dev/dl/go1.26.0.linux-amd64.tar.gz -o /tmp/go.tgz \
+    && echo 'aac1b08a0fb0c4e0a7c1555beb7b59180b05dfc5a3d62e40e9de90cd42f88235  /tmp/go.tgz' | sha256sum -c - \
+    && tar -xzf /tmp/go.tgz -C /usr/local && rm /tmp/go.tgz
+ENV PATH=/usr/local/go/bin:$PATH GOPROXY=https://goproxy.cn,direct
+WORKDIR /src

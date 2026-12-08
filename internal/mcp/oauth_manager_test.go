@@ -18,8 +18,11 @@ type fakeMCPServiceRepo struct {
 	service *types.MCPService
 }
 
-func (r fakeMCPServiceRepo) GetByID(_ context.Context, _ uint64, id string) (*types.MCPService, error) {
+func (r fakeMCPServiceRepo) GetByID(ctx context.Context, _ uint64, id string) (*types.MCPService, error) {
 	if r.service != nil && r.service.ID == id {
+		if r.service.OwnerUserID != "" && r.service.OwnerUserID != types.PersonalMarketplaceUser(ctx) {
+			return nil, nil
+		}
 		return r.service, nil
 	}
 	return nil, nil
@@ -75,6 +78,7 @@ func TestOAuthManagerKeepsTheRegisteredClientSecret(t *testing.T) {
 	service := &types.MCPService{
 		ID:            "svc-1",
 		TenantID:      7,
+		OwnerUserID:   "42",
 		TransportType: types.MCPTransportHTTPStreamable,
 		URL:           &serviceURL,
 		AuthConfig: &types.MCPAuthConfig{
@@ -87,7 +91,7 @@ func TestOAuthManagerKeepsTheRegisteredClientSecret(t *testing.T) {
 	principal := types.Principal{Type: types.PrincipalWebUser, ID: "42"}
 	ctx := context.Background()
 
-	_, state, err := manager.StartAuthorization(ctx, service, 7, principal, "http://localhost:8080/callback", "/")
+	_, state, err := manager.StartAuthorization(ctx, service, 99, principal, "http://localhost:8080/callback", "/")
 	require.NoError(t, err)
 	stored, err := repo.GetClient(ctx, 7, "svc-1")
 	require.NoError(t, err)

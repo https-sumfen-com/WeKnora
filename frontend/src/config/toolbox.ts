@@ -49,6 +49,7 @@ export function canAccessToolboxSection(
   },
 ): boolean {
   if (!access.currentTenantRole && !access.canAccessAllTenants) return false
-  return (access.canAccessAllTenants || access.hasRole(SETTINGS_SECTION_MIN_ROLE[section] ?? 'viewer'))
+  const minimum = section === 'skills' || section === 'mcp' ? 'viewer' : SETTINGS_SECTION_MIN_ROLE[section] ?? 'viewer'
+  return (access.canAccessAllTenants || access.hasRole(minimum))
     && access.isSupported(SETTINGS_SECTION_CAPABILITY[section])
 }

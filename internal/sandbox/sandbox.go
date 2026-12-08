@@ -307,6 +307,9 @@ func (r *ExecuteResult) IsSuccess() bool {
 
 // Config holds sandbox manager configuration
 type Config struct {
+	// PlatformManaged opts into the stricter, offline platform execution
+	// envelope. It is server-owned, never a workspace-selected runtime flag.
+	PlatformManaged bool
 	// Type is the preferred sandbox type
 	Type SandboxType
 

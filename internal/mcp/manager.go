@@ -70,11 +70,10 @@ func NewMCPManager(oauthRepo interfaces.MCPOAuthRepository) *MCPManager {
 	return manager
 }
 
-// cacheKey computes the connection-cache key for a service. OAuth services are
-// keyed per principal (each identity connects with its own token); all other
-// services share a single connection per service ID.
+// cacheKey scopes OAuth and private installations to their principal. Only
+// legacy, shared static services retain a service-wide connection.
 func cacheKey(service *types.MCPService, principal types.Principal) string {
-	if service.AuthConfig.IsOAuth() {
+	if service.AuthConfig.IsOAuth() || service.OwnerUserID != "" {
 		return principalCacheKey(service.ID, principal)
 	}
 	return service.ID
@@ -100,6 +99,9 @@ func (m *MCPManager) GetOrCreateClient(ctx context.Context, service *types.MCPSe
 	if !service.Enabled {
 		return nil, fmt.Errorf("MCP service %s is not enabled", service.Name)
 	}
+	if service.OwnerUserID != "" && service.OwnerUserID != types.PersonalMarketplaceUser(ctx) {
+		return nil, fmt.Errorf("personal MCP service is not accessible")
+	}
 
 	// Stdio transport is disabled for security reasons
 	if service.TransportType == types.MCPTransportStdio {
@@ -108,12 +110,15 @@ func (m *MCPManager) GetOrCreateClient(ctx context.Context, service *types.MCPSe
 
 	var tenantID uint64
 	var principal types.Principal
-	if service.AuthConfig.IsOAuth() {
+	if service.AuthConfig.IsOAuth() || service.OwnerUserID != "" {
 		tenantID, _ = types.TenantIDFromContext(ctx)
 		principal, _ = types.PrincipalFromContext(ctx)
 		principal = types.MCPOAuthPrincipalFromContext(ctx)
 		if !principal.Valid() {
 			return nil, fmt.Errorf("principal context is required to connect to OAuth MCP service %s", service.Name)
+		}
+		if service.OwnerUserID != "" {
+			tenantID = service.TenantID
 		}
 	}
 	key := cacheKey(service, principal)

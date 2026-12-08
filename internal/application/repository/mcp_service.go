@@ -19,6 +19,16 @@ func NewMCPServiceRepository(db *gorm.DB) interfaces.MCPServiceRepository {
 	return &mcpServiceRepository{db: db}
 }
 
+// Private connectors follow their authenticated owner, not workspace membership.
+func (r *mcpServiceRepository) visible(ctx context.Context, tenantID uint64) *gorm.DB {
+	q := r.db.WithContext(ctx)
+	owner := types.PersonalMarketplaceUser(ctx)
+	if owner == "" {
+		return q.Where("owner_user_id = '' AND (tenant_id = ? OR is_builtin = true)", tenantID)
+	}
+	return q.Where("(owner_user_id = ?) OR (owner_user_id = '' AND (tenant_id = ? OR is_builtin = true))", owner, tenantID)
+}
+
 // Create creates a new MCP service
 func (r *mcpServiceRepository) Create(ctx context.Context, service *types.MCPService) error {
 	return r.db.WithContext(ctx).Create(service).Error
@@ -28,9 +38,8 @@ func (r *mcpServiceRepository) Create(ctx context.Context, service *types.MCPSer
 // Builtin MCP services are visible to all tenants
 func (r *mcpServiceRepository) GetByID(ctx context.Context, tenantID uint64, id string) (*types.MCPService, error) {
 	var service types.MCPService
-	err := r.db.WithContext(ctx).
+	err := r.visible(ctx, tenantID).
 		Where("id = ?", id).
-		Where("tenant_id = ? OR is_builtin = true", tenantID).
 		First(&service).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -46,8 +55,7 @@ func (r *mcpServiceRepository) GetByID(ctx context.Context, tenantID uint64, id 
 // Includes builtin MCP services visible to all tenants
 func (r *mcpServiceRepository) List(ctx context.Context, tenantID uint64) ([]*types.MCPService, error) {
 	var services []*types.MCPService
-	err := r.db.WithContext(ctx).
-		Where("tenant_id = ? OR is_builtin = true", tenantID).
+	err := r.visible(ctx, tenantID).
 		Order("created_at DESC").
 		Find(&services).Error
 	if err != nil {
@@ -61,8 +69,8 @@ func (r *mcpServiceRepository) List(ctx context.Context, tenantID uint64) ([]*ty
 // Includes enabled builtin MCP services visible to all tenants
 func (r *mcpServiceRepository) ListEnabled(ctx context.Context, tenantID uint64) ([]*types.MCPService, error) {
 	var services []*types.MCPService
-	err := r.db.WithContext(ctx).
-		Where("(tenant_id = ? OR is_builtin = true) AND enabled = ?", tenantID, true).
+	err := r.visible(ctx, tenantID).
+		Where("enabled = ?", true).
 		Order("created_at DESC").
 		Find(&services).Error
 	if err != nil {
@@ -84,8 +92,8 @@ func (r *mcpServiceRepository) ListByIDs(
 	}
 
 	var services []*types.MCPService
-	err := r.db.WithContext(ctx).
-		Where("(tenant_id = ? OR is_builtin = true) AND id IN ?", tenantID, ids).
+	err := r.visible(ctx, tenantID).
+		Where("id IN ?", ids).
 		Find(&services).Error
 	if err != nil {
 		return nil, err
@@ -133,7 +141,7 @@ func (r *mcpServiceRepository) Update(ctx context.Context, service *types.MCPSer
 		updateMap["advanced_config"] = service.AdvancedConfig
 	}
 
-	return r.db.WithContext(ctx).
+	return r.visible(ctx, service.TenantID).
 		Model(&types.MCPService{}).
 		Where("id = ? AND tenant_id = ?", service.ID, service.TenantID).
 		Updates(updateMap).Error
@@ -141,7 +149,7 @@ func (r *mcpServiceRepository) Update(ctx context.Context, service *types.MCPSer
 
 // Delete deletes an MCP service (soft delete)
 func (r *mcpServiceRepository) Delete(ctx context.Context, tenantID uint64, id string) error {
-	return r.db.WithContext(ctx).
+	return r.visible(ctx, tenantID).
 		Where("id = ? AND tenant_id = ?", id, tenantID).
 		Delete(&types.MCPService{}).Error
 }

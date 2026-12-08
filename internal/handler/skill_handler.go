@@ -100,11 +100,13 @@ func (h *SkillHandler) ListSkills(c *gin.Context) {
 		// could otherwise name any config id in the owner's workspace and
 		// enumerate skills the shared agent does not use.
 		configID = agent.Config.SandboxConfigID
-		tenantID = agent.TenantID
+		if configID != "" {
+			tenantID = agent.TenantID
+		}
 		allowed, anyAllowed = sharedAgentSkillScope(agent)
 	}
 
-	if configID == "" || tenantID == 0 || !anyAllowed || h.usableSkills == nil {
+	if tenantID == 0 || !anyAllowed || h.usableSkills == nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success":          true,
 			"data":             []SkillInfoResponse{},
@@ -131,6 +133,6 @@ func (h *SkillHandler) ListSkills(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success":          true,
 		"data":             response,
-		"skills_available": true,
+		"skills_available": configID != "" || len(response) > 0,
 	})
 }

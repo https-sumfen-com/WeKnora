@@ -72,6 +72,19 @@ type TenantSandboxResolver interface {
 	Resolve(ctx context.Context, tenantID uint64, configID string) (Manager, error)
 }
 
+// DefaultConfigResolver selects a workspace-owned immutable generation. It
+// does not create a sandbox or substitute one named configuration for another.
+type DefaultConfigResolver interface {
+	DefaultConfigID(context.Context, uint64) (string, error)
+}
+
+func (r *tenantSandboxResolver) DefaultConfigID(ctx context.Context, tenantID uint64) (string, error) {
+	if defaults, ok := r.deps.Loader.(DefaultConfigResolver); ok {
+		return defaults.DefaultConfigID(ctx, tenantID)
+	}
+	return "", nil
+}
+
 // TenantSandboxResolverDeps bundles the resolver's wiring.
 type TenantSandboxResolverDeps struct {
 	// GlobalConfig supplies only built-in runtime tuning defaults.
@@ -233,7 +246,17 @@ func (r *tenantSandboxResolver) buildClient(cfg *Config) (RemoteSandboxClient, e
 		// endpoint rather than using the transports above: the Engine API is
 		// reached over a unix socket as often as over TCP. It installs the
 		// same guarded dialer for TCP endpoints (see newDockerEngineClient).
-		return NewDockerRemoteClient(cfg)
+		client, err := NewDockerRemoteClient(cfg)
+		if err != nil {
+			return nil, err
+		}
+		if cfg.PlatformManaged {
+			if _, ok := r.deps.Admission.(*admission.RedisRegistry); !ok {
+				return nil, errors.New("platform sandbox requires distributed Redis admission")
+			}
+			return &platformDockerClient{RemoteSandboxClient: client, registry: r.deps.Admission}, nil
+		}
+		return client, nil
 	default:
 		return nil, fmt.Errorf("sandbox: provider %q has no remote client", cfg.Type)
 	}

@@ -83,6 +83,7 @@ type RouterParams struct {
 	CustomAgentHandler           *handler.CustomAgentHandler
 	UserFavoriteHandler          *handler.UserResourceFavoriteHandler
 	SkillHandler                 *handler.SkillHandler
+	PersonalMarketplaceHandler   *handler.PersonalMarketplaceHandler `optional:"true"`
 	OrganizationHandler          *handler.OrganizationHandler
 	IMHandler                    *handler.IMHandler
 	EmbedChannelHandler          *handler.EmbedChannelHandler
@@ -336,6 +337,12 @@ func NewRouter(params RouterParams) *gin.Engine {
 		RegisterAutomationRoutes(v1, params.AutomationHandler, rbacGuards)
 		RegisterChunkerDebugRoutes(v1, rbacGuards)
 		RegisterCustomMarketplaceRoutes(v1, rbacGuards)
+		if h := params.PersonalMarketplaceHandler; h != nil {
+			personal := v1.Group("/marketplace/personal", rbacGuards.Viewer())
+			personal.GET("", h.List)
+			personal.POST("/:kind/:id", h.Install)
+			personal.DELETE("/:kind/:id", h.Uninstall)
+		}
 
 		// Fail fast if any declared API-key policy points at a route
 		// template that does not actually exist (typo / path drift). A

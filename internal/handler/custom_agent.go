@@ -104,7 +104,7 @@ type PatchAgentRequest struct {
 	// mcp_selection_mode it also switches the mode to selected
 	MCPServices *[]string `json:"mcp_services" extensions:"x-agent=mcp_service_ids,x-agent-maximum=50"`
 	// Skills used: all, selected (selected_skills) or none
-	SkillsSelectionMode *string `json:"skills_selection_mode" enums:"all,selected,none" extensions:"x-agent"`
+	SkillsSelectionMode *string `json:"skills_selection_mode" enums:"inherit,all,selected,none" extensions:"x-agent"`
 	// Selected skill names, replacing the current ones; without
 	// skills_selection_mode it also switches the mode to selected
 	SelectedSkills *[]string `json:"selected_skills" extensions:"x-agent,x-agent-maximum=50"`
@@ -161,7 +161,7 @@ func (p PatchAgentRequest) apply(agent *types.CustomAgent) UpdateAgentRequest {
 		cfg.SkillsSelectionMode = *p.SkillsSelectionMode
 	}
 	if p.SelectedSkills != nil || p.SkillsSelectionMode != nil {
-		if cfg.SkillsSelectionMode == "all" || cfg.SkillsSelectionMode == "none" {
+		if cfg.SkillsSelectionMode == "all" || cfg.SkillsSelectionMode == "none" || cfg.SkillsSelectionMode == "inherit" {
 			cfg.SelectedSkills = []string{}
 		}
 	}
@@ -564,7 +564,7 @@ func (h *CustomAgentHandler) PatchAgent(c *gin.Context) {
 		return
 	}
 	if !validSelectionMode(patch.KBSelectionMode) || !validSelectionMode(patch.MCPSelectionMode) ||
-		!validSelectionMode(patch.SkillsSelectionMode) {
+		!(validSelectionMode(patch.SkillsSelectionMode) || (patch.SkillsSelectionMode != nil && *patch.SkillsSelectionMode == "inherit")) {
 		_ = c.Error(errors.NewBadRequestError("selection mode must be all, selected or none"))
 		return
 	}

@@ -359,6 +359,21 @@ func resolveSandboxForExecution(
 	}
 
 	configID := strings.TrimSpace(agentConfigID)
+	if configID == "" {
+		if executionTenant, ok := types.SandboxTenantIDFromContext(ctx); ok && executionTenant != 0 {
+			tenantID = executionTenant
+		}
+		if workspaceScriptsDisabled(ctx, policy, tenantID) {
+			return sandbox.NewDisabledManager(), SandboxPin{}, nil
+		}
+		if defaults, ok := resolver.(sandbox.DefaultConfigResolver); ok {
+			var err error
+			configID, err = defaults.DefaultConfigID(ctx, tenantID)
+			if err != nil {
+				return nil, SandboxPin{}, err
+			}
+		}
+	}
 	if !hasNamedSandboxConfig(configID) {
 		if workspaceScriptsDisabled(ctx, policy, tenantID) {
 			return sandbox.NewDisabledManager(), SandboxPin{}, nil

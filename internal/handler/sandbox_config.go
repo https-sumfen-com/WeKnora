@@ -72,15 +72,56 @@ func (h *SandboxConfigHandler) QueryTemplates(c *gin.Context) {
 }
 
 type SandboxConfigHandler struct {
-	service sandboxConfigService
-	desktop bool
+	service  sandboxConfigService
+	desktop  bool
+	platform *service.TenantSandboxConfigService
 }
 
 func NewSandboxConfigHandler(
 	service *service.TenantSandboxConfigService,
 	host service.HostSandboxManager,
 ) *SandboxConfigHandler {
-	return &SandboxConfigHandler{service: service, desktop: host.Desktop}
+	return &SandboxConfigHandler{service: service, desktop: host.Desktop, platform: service}
+}
+
+// These routes are SystemAdmin-only; never expose the platform connection in
+// the workspace list. Ordinary users receive only managed, redacted copies.
+func (h *SandboxConfigHandler) GetPlatformDefault(c *gin.Context) {
+	if h.platform == nil {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	row, err := h.platform.PlatformDefault(c.Request.Context())
+	if err != nil {
+		_ = c.Error(err)
+		return
+	}
+	if row == nil {
+		c.JSON(http.StatusOK, gin.H{"success": true, "data": nil})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": toSandboxConfigResponse(row)})
+}
+
+func (h *SandboxConfigHandler) PutPlatformDefault(c *gin.Context) {
+	if h.platform == nil {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	var req struct {
+		Enabled bool                       `json:"enabled"`
+		Config  *types.TenantSandboxConfig `json:"config"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError(err.Error()))
+		return
+	}
+	row, err := h.platform.PublishPlatformDefault(c.Request.Context(), req.Enabled, req.Config)
+	if err != nil {
+		respondSandboxConfigServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": toSandboxConfigResponse(row)})
 }
 
 // liteHidden answers every sandbox-config route on Lite: the desktop build has

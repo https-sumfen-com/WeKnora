@@ -13,7 +13,10 @@ import (
 )
 
 func metadataPrincipal(ctx context.Context, service *types.MCPService) (string, error) {
-	if !service.AuthConfig.IsOAuth() {
+	if service.OwnerUserID != "" && service.OwnerUserID != types.PersonalMarketplaceUser(ctx) {
+		return "", types.ErrMCPServiceNotFound
+	}
+	if !service.AuthConfig.IsOAuth() && service.OwnerUserID == "" {
 		return "", nil
 	}
 	p := types.MCPOAuthPrincipalFromContext(ctx).StorageID()
@@ -59,6 +62,9 @@ func (s *mcpServiceService) GetMCPMetadata(ctx context.Context, tenant uint64, i
 	if err != nil {
 		return nil, err
 	}
+	if service.OwnerUserID != "" {
+		tenant = service.TenantID
+	}
 	snapshot, err := repo.GetMetadata(ctx, tenant, id, principal)
 	if err == nil && snapshot != nil {
 		snapshot.Stale = snapshot.ConfigFingerprint != types.MCPConfigFingerprint(service)
@@ -102,6 +108,17 @@ func (s *mcpServiceService) ListMCPMetadataSummaries(
 		if err != nil {
 			continue
 		}
+		if service.OwnerUserID != "" {
+			row, err := repo.GetMetadata(ctx, service.TenantID, service.ID, principal)
+			if err != nil {
+				return nil, err
+			}
+			if row != nil {
+				out[service.ID] = &types.MCPMetadataSummary{ServiceID: row.ServiceID, Principal: principal,
+					ConfigFingerprint: row.ConfigFingerprint, ToolCount: len(row.Tools), SyncedAt: row.SyncedAt, ServerName: row.ServerName}
+			}
+			continue
+		}
 		if row := byKey[service.ID+"\x00"+principal]; row != nil {
 			out[service.ID] = row
 		}
@@ -118,6 +135,9 @@ func (s *mcpServiceService) commitMCPMetadata(
 	instructions, serverName, serverVersion, serverDescription string,
 	started time.Time,
 ) (*types.MCPMetadata, error) {
+	if service.OwnerUserID != "" {
+		tenant = service.TenantID
+	}
 	repo, err := s.metadataRepo()
 	if err != nil {
 		return nil, err
@@ -202,6 +222,9 @@ func (s *mcpServiceService) RefreshMCPMetadata(
 		config.OAuthRepo, config.TenantID, config.Principal = s.oauthRepo, tenant, types.MCPOAuthPrincipalFromContext(
 			ctx,
 		)
+		if service.OwnerUserID != "" {
+			config.TenantID = service.TenantID
+		}
 	}
 	client, err := mcp.NewMCPClient(config)
 	if err != nil {

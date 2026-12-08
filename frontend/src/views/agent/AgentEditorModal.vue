@@ -1328,6 +1328,7 @@
                 :popup-props="{ overlayClassName: 'sandbox-config-select-popup' }"
               >
                 <t-option value="" :label="$t('agent.editor.sandboxBackendDefault')" />
+                <t-option value="-" label="不启用沙箱" />
                 <t-option
                   v-for="cfg in sandboxConfigOptions"
                   :key="cfg.id"
@@ -1373,6 +1374,7 @@
             </div>
             <div class="setting-control sandbox-select-control">
               <t-radio-group v-model="skillsSelectionMode">
+                <t-radio-button v-if="!hostOnly" value="inherit">继承默认技能</t-radio-button>
                 <t-radio-button value="all" :disabled="!canEnableSkills">{{ $t('agent.editor.skillsAll') }}</t-radio-button>
                 <t-radio-button value="selected" :disabled="!canEnableSkills">{{ $t('agent.editor.skillsSelected') }}</t-radio-button>
                 <t-radio-button value="none">{{ $t('agent.editor.skillsNone') }}</t-radio-button>
@@ -2167,7 +2169,7 @@ const webSearchProviderList = ref<WebSearchProviderEntity[]>([]);
 const skillCatalog = ref<SkillCatalogItem[]>([]);
 const catalogReady = ref(false);
 const installingCatalogId = ref('');
-const skillsSelectionMode = ref<'all' | 'selected' | 'none'>('none');
+const skillsSelectionMode = ref<'inherit' | 'all' | 'selected' | 'none'>('inherit');
 const hostOnly = computed(() => hostSkillsOnly(
   deploymentCapabilities.isSupported('settings.sandbox.remote'),
   deploymentCapabilities.isSupported('settings.sandbox.host'),
@@ -2305,6 +2307,7 @@ function namedSandboxConfigs(): SandboxConfigRecord[] {
 
 function autoBindSoleSandbox() {
   if (hostOnly.value) return
+  if (skillsSelectionMode.value === 'inherit') return
   if (skillsSelectionMode.value === 'none') return
   if (formData.value.config.sandbox_config_id) return
   const configs = namedSandboxConfigs()
@@ -2919,7 +2922,7 @@ const defaultFormData = {
     // 执行权限上限，默认自动执行
     access_level: 'auto_write' as AssistantAccessLevel,
     // Skills 设置
-    skills_selection_mode: 'none' as 'all' | 'selected' | 'none',
+    skills_selection_mode: 'inherit' as 'inherit' | 'all' | 'selected' | 'none',
     selected_skills: [] as string[],
     // 技能脚本运行在哪份空间沙箱配置上。留空表示禁用脚本执行。
     sandbox_config_id: '' as string,
@@ -3761,7 +3764,7 @@ watch(() => props.visible, async (val) => {
       // 新建智能体：知识库默认 "全部"，MCP / Skills 仍默认 "不使用"。
       kbSelectionMode.value = 'all';
       mcpSelectionMode.value = 'none';
-      skillsSelectionMode.value = 'none';
+      skillsSelectionMode.value = hostOnly.value ? 'none' : 'inherit';
 
       // 新建智能推理 agent 时，立即应用默认的 agent_type 预设
       // （补齐 system_prompt / allowed_tools / kb_selection_mode 等），
@@ -3853,7 +3856,7 @@ const initSkillsSelectionMode = () => {
     // 有指定 Skills
     skillsSelectionMode.value = 'selected';
   } else {
-    skillsSelectionMode.value = 'none';
+    skillsSelectionMode.value = hostOnly.value ? 'none' : 'inherit';
   }
   autoBindSoleSandbox();
 };

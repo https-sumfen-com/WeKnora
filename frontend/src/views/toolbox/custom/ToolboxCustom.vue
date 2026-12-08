@@ -85,16 +85,21 @@
         <!-- 已安装管理模式（直接复用官方 SkillSettings / McpSettings，并无侵入注入市场图标与中文名） -->
         <div v-else ref="installedWrapRef" class="toolbox-panel toolbox-panel--installed">
           <SkillSettings
-            v-if="selectedItem.key === 'skills'"
+            v-if="customManagement && selectedItem.key === 'skills'"
             ref="installedPanelRef"
             :key="sandboxId"
             :initial-sandbox-id="sandboxId"
             @count="counts.skills = $event"
           />
           <McpSettings
-            v-else-if="selectedItem.key === 'mcp'"
+            v-else-if="customManagement && selectedItem.key === 'mcp'"
             ref="installedPanelRef"
             @count="counts.mcp = $event"
+          />
+          <PersonalMarketplaceInstalls
+            v-else
+            :kind="selectedItem.key === 'skills' ? 'skill' : 'mcp'"
+            @count="counts[selectedItem.key] = $event"
           />
         </div>
       </section>
@@ -110,8 +115,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities'
-import { listSkillCatalog } from '@/api/skill'
-import { listMCPServices } from '@/api/mcp-service'
+import { listPersonalMarketplace } from '@/api/personal-marketplace'
 import {
   TOOLBOX_ITEMS,
   canAccessToolboxSection,
@@ -123,6 +127,7 @@ import SkillSettings from '@/views/settings/SkillSettings.vue'
 import McpSettings from '@/views/settings/McpSettings.vue'
 import SkillMarketplacePanel from './SkillMarketplacePanel.vue'
 import McpMarketplacePanel from './McpMarketplacePanel.vue'
+import PersonalMarketplaceInstalls from './PersonalMarketplaceInstalls.vue'
 import { useInstalledCardEnricher } from './useInstalledCardEnricher'
 
 type CustomToolboxItem = Exclude<typeof TOOLBOX_ITEMS[number], { key: 'browserconnection' }>
@@ -139,6 +144,7 @@ const authStore = useAuthStore()
 const capabilities = useDeploymentCapabilitiesStore()
 
 const viewMode = ref<'market' | 'installed'>('market')
+const customManagement = ref(false)
 const marketQuery = ref('')
 const installedWrapRef = ref<HTMLElement | null>(null)
 const installedPanelRef = ref<{ openAdd?: () => void } | null>(null)
@@ -153,7 +159,7 @@ const copy = computed(() => {
       mcpTabTitle: '连接器',
       searchSkill: '搜索技能',
       searchMcp: '搜索连接器',
-      installedBtn: '已安装',
+      installedBtn: '我已安装',
       backToMarket: '返回市场',
       customSkill: '添加技能',
       customMcp: '自定义连接器',
@@ -163,7 +169,7 @@ const copy = computed(() => {
     mcpTabTitle: 'Connectors',
     searchSkill: 'Search skills',
     searchMcp: 'Search connectors',
-    installedBtn: 'Installed',
+    installedBtn: 'My Installs',
     backToMarket: 'Back to Market',
     customSkill: 'Add Skill',
     customMcp: 'Custom Connector',
@@ -204,10 +210,12 @@ const select = (section: ToolboxSection) => {
   if (section === requestedSection.value) return
   marketQuery.value = ''
   viewMode.value = 'market'
+  customManagement.value = false
   void router.replace(toolboxLocation(section))
 }
 
 const toggleViewMode = () => {
+  customManagement.value = false
   viewMode.value = viewMode.value === 'market' ? 'installed' : 'market'
   if (viewMode.value === 'market') {
     void skillMarketRef.value?.refreshInstalled?.()
@@ -216,6 +224,8 @@ const toggleViewMode = () => {
 }
 
 const handleCustomAdd = async () => {
+  if (!authStore.hasRole('admin')) return
+  customManagement.value = true
   if (viewMode.value !== 'installed') {
     viewMode.value = 'installed'
     await nextTick()
@@ -227,7 +237,10 @@ const handleCustomAdd = async () => {
 watch(
   sandboxId,
   (val) => {
-    if (val) viewMode.value = 'installed'
+    if (val && authStore.hasRole('admin')) {
+      customManagement.value = true
+      viewMode.value = 'installed'
+    }
   },
   { immediate: true },
 )
@@ -244,12 +257,23 @@ watch(
 
 const summaries: Record<CustomToolboxSection, () => Promise<void>> = {
   skills: async () => {
-    counts.skills = (await listSkillCatalog())?.data?.length ?? 0
+    const owner = authStore.currentUserId
+    const rows = await listPersonalMarketplace('skill')
+    if (owner === authStore.currentUserId) counts.skills = rows.length
   },
   mcp: async () => {
-    counts.mcp = (await listMCPServices()).length
+    const owner = authStore.currentUserId
+    const rows = await listPersonalMarketplace('mcp')
+    if (owner === authStore.currentUserId) counts.mcp = rows.length
   },
 }
+
+watch(() => authStore.currentUserId, () => {
+  counts.skills = undefined
+  counts.mcp = undefined
+  customManagement.value = false
+  for (const item of visibleItems.value) void summaries[item.key]().catch(() => {})
+})
 
 watch(
   () => visibleItems.value.map((item) => item.key),

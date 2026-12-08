@@ -69,7 +69,7 @@ export interface CustomAgentConfig {
 
   // ===== Skills设置（仅Agent模式）=====
   // Skills选择模式：all=全部预装, selected=指定, none=不使用
-  skills_selection_mode?: 'all' | 'selected' | 'none';
+  skills_selection_mode?: 'inherit' | 'all' | 'selected' | 'none';
   selected_skills?: string[];       // 选择的Skill名称列表
 
   // ===== 沙箱设置 =====

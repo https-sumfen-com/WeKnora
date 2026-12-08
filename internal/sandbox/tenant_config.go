@@ -51,6 +51,7 @@ func ResolveEffectiveConfig(
 	// scoped: from here on the stored config is the only source for endpoints,
 	// credentials, domains and templates.
 	clearProviderFields(&effective)
+	effective.PlatformManaged = tenantCfg.PlatformManaged
 
 	if tenantCfg.SandboxType != "" {
 		resolved, err := ParseSandboxType(tenantCfg.SandboxType)

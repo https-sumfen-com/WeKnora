@@ -79,6 +79,32 @@ func (m *OAuthManager) newHandler(
 	return h, nil
 }
 
+// Private installations keep one account-owned OAuth grant across workspace
+// switches. Legacy shared connectors retain their existing tenant scope.
+func personalOAuthTenant(service *types.MCPService, tenantID uint64, principal types.Principal) (uint64, error) {
+	if service.OwnerUserID == "" {
+		return tenantID, nil
+	}
+	if principal.Type != types.PrincipalWebUser || principal.ID != service.OwnerUserID {
+		return 0, fmt.Errorf("personal MCP service is not accessible")
+	}
+	return service.TenantID, nil
+}
+
+func (m *OAuthManager) authorizationTenant(ctx context.Context, tenantID uint64, principal types.Principal, serviceID string) (uint64, error) {
+	if m.serviceRepo == nil {
+		return tenantID, nil
+	}
+	service, err := m.serviceRepo.GetByID(types.WithPrincipal(ctx, principal), tenantID, serviceID)
+	if err != nil {
+		return 0, err
+	}
+	if service == nil {
+		return 0, fmt.Errorf("MCP service not found")
+	}
+	return personalOAuthTenant(service, tenantID, principal)
+}
+
 // newOAuthHTTPClient builds the client for every request sent to an
 // authorization server: addresses are checked against SSRF rules when dialing
 // and only same-origin redirects are followed.
@@ -116,6 +142,10 @@ func (m *OAuthManager) StartAuthorization(
 	principal = principal.Normalize()
 	if !principal.Valid() {
 		return "", "", fmt.Errorf("principal context is required to authorize OAuth MCP service %s", service.ID)
+	}
+	tenantID, err = personalOAuthTenant(service, tenantID, principal)
+	if err != nil {
+		return "", "", err
 	}
 
 	frontendRedirect, err = validateFrontendRedirect(frontendRedirect)
@@ -248,6 +278,9 @@ func (m *OAuthManager) CompleteAuthorization(
 		return result, fmt.Errorf("principal context is missing from OAuth state")
 	}
 	result.Principal = principal
+	// The callback has no bearer. Only the consumed, single-use server state
+	// may restore its principal before loading an owner-scoped installation.
+	ctx = types.WithPrincipal(ctx, principal)
 
 	service, err := m.serviceRepo.GetByID(ctx, st.TenantID, st.ServiceID)
 	if err != nil {
@@ -287,6 +320,11 @@ func (m *OAuthManager) IsAuthorizationAttemptComplete(
 	principal types.Principal,
 	serviceID, attemptID string,
 ) (bool, error) {
+	var err error
+	tenantID, err = m.authorizationTenant(ctx, tenantID, principal, serviceID)
+	if err != nil {
+		return false, err
+	}
 	attempt, err := m.states.Attempt(ctx, attemptID)
 	if err != nil {
 		return false, err
@@ -305,6 +343,11 @@ func (m *OAuthManager) IsAuthorizationAttemptComplete(
 func (m *OAuthManager) AuthorizationStatus(
 	ctx context.Context, tenantID uint64, principal types.Principal, serviceID string,
 ) (OAuthAuthorizationStatus, error) {
+	var err error
+	tenantID, err = m.authorizationTenant(ctx, tenantID, principal, serviceID)
+	if err != nil {
+		return OAuthAuthorizationStatus{}, err
+	}
 	tok, err := m.repo.GetTokenForPrincipal(ctx, tenantID, principal, serviceID)
 	if err != nil {
 		return OAuthAuthorizationStatus{}, err
@@ -329,6 +372,11 @@ func (m *OAuthManager) IsAuthorized(
 func (m *OAuthManager) Revoke(
 	ctx context.Context, tenantID uint64, principal types.Principal, serviceID string,
 ) error {
+	var err error
+	tenantID, err = m.authorizationTenant(ctx, tenantID, principal, serviceID)
+	if err != nil {
+		return err
+	}
 	return m.repo.DeleteTokenForPrincipal(ctx, tenantID, principal, serviceID)
 }
 

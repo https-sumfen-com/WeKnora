@@ -219,14 +219,15 @@ type CustomAgentConfig struct {
 	AccessLevel AssistantAccessLevel `yaml:"access_level,omitempty" json:"access_level,omitempty"`
 
 	// ===== Skills Settings (only for smart-reasoning mode) =====
-	// Skills selection mode: "all" = all installed skills, "selected" = specific skills, "none" = no skills
+	// Skills selection mode: "inherit" or unset = defaults, "all" = installed
+	// skills, "selected" = specific skills, "none" = explicit opt-out.
 	SkillsSelectionMode string `yaml:"skills_selection_mode" json:"skills_selection_mode" extensions:"x-agent,x-agent-detail"`
 	// Selected skill names (only used when SkillsSelectionMode is "selected")
 	SelectedSkills []string `yaml:"selected_skills" json:"selected_skills" extensions:"x-agent,x-agent-detail"`
 
 	// ===== Sandbox Settings =====
 	// SandboxConfigID selects which workspace sandbox config this agent's
-	// skill scripts run on. Empty means sandbox execution is disabled.
+	// skill scripts run on. Empty inherits the platform default when published.
 	//
 	// This references the LOGICAL config, never a specific revision: keeping
 	// the indirection here is what would let credential rotation happen

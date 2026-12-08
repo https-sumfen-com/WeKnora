@@ -18,6 +18,7 @@ type fakeUsableSkillLister struct {
 	tenantID uint64
 	configID string
 	skills   []*types.TenantSkillEntity
+	defaults []*types.TenantSkillEntity
 }
 
 func (f *fakeUsableSkillLister) ListUsableSkills(
@@ -26,7 +27,7 @@ func (f *fakeUsableSkillLister) ListUsableSkills(
 	f.tenantID = tenantID
 	f.configID = configID
 	if configID == "" {
-		return nil
+		return f.defaults
 	}
 	return f.skills
 }
@@ -43,9 +44,9 @@ func newChatSkillRouter(h *SkillHandler) *gin.Engine {
 	return r
 }
 
-func TestListSkillsHidesThePickerWhenNoSandboxConfigIsSelected(t *testing.T) {
+func TestListSkillsResolvesPlatformDefaultWhenNoSandboxConfigIsSelected(t *testing.T) {
 	lister := &fakeUsableSkillLister{
-		skills: []*types.TenantSkillEntity{{Name: "ppt-generator", Description: "make ppt"}},
+		defaults: []*types.TenantSkillEntity{{Name: "crop-calendar-planner", Description: "calendar"}},
 	}
 	router := newChatSkillRouter(NewSkillHandler(lister, nil, nil))
 
@@ -60,8 +61,8 @@ func TestListSkillsHidesThePickerWhenNoSandboxConfigIsSelected(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
 	require.True(t, body.Success)
-	require.Empty(t, body.Data, "unscoped skills must not appear in @")
-	require.False(t, body.SkillsAvailable)
+	require.Len(t, body.Data, 1, "the service resolves the workspace-owned platform default")
+	require.True(t, body.SkillsAvailable)
 	require.Empty(t, lister.configID)
 }
 

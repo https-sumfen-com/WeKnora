@@ -33,6 +33,7 @@ type MCPService struct {
 
 	ID             string             `json:"id"                     gorm:"type:varchar(36);primaryKey"`
 	TenantID       uint64             `json:"tenant_id"              gorm:"uniqueIndex:idx_tenant_name"`
+	OwnerUserID    string             `json:"-" gorm:"type:varchar(36);not null;default:'';index"`
 	Name           string             `json:"name"                   gorm:"type:varchar(255);not null;uniqueIndex:idx_tenant_name"`
 	Description    string             `json:"description"            gorm:"type:text"`
 	Enabled        bool               `json:"enabled"                gorm:"index"`

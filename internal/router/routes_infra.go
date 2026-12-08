@@ -60,6 +60,8 @@ func RegisterSandboxConfigRoutes(
 	configs := g.apiKeyGroup(r.Group("/sandbox-configs"), apiKeyFullAccess())
 	{
 		configs.GET("", g.Viewer(), h.List)
+		configs.GET("/platform-default", g.SystemAdmin(), h.GetPlatformDefault)
+		configs.PUT("/platform-default", g.SystemAdmin(), h.PutPlatformDefault)
 		configs.PUT("/workspace-policy", g.Admin(), h.SetWorkspacePolicy)
 		configs.POST("/templates/query", g.Admin(), h.QueryTemplates)
 		configs.POST("", g.Admin(), h.Create)

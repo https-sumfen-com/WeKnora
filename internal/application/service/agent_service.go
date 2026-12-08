@@ -477,6 +477,9 @@ func (s *agentService) registerMCPTools(
 
 	enabledServices := make([]*types.MCPService, 0)
 	for _, svc := range mcpServices {
+		if config.PersonalMarketplaceOnly && (svc == nil || svc.OwnerUserID == "" || svc.OwnerUserID != types.PersonalMarketplaceUser(ctx)) {
+			continue
+		}
 		if svc != nil && svc.Enabled {
 			enabledServices = append(enabledServices, svc)
 			config.MCPServices = append(config.MCPServices, svc.ID)

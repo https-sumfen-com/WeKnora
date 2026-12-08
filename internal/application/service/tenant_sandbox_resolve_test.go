@@ -29,6 +29,23 @@ func (f fakeResolver) Resolve(context.Context, uint64, string) (sandbox.Manager,
 
 type disabledPolicy struct{}
 
+type platformDefaultTestResolver struct{ fakeResolver }
+
+func (platformDefaultTestResolver) DefaultConfigID(context.Context, uint64) (string, error) {
+	return "managed-config", nil
+}
+
+func TestUnsetSandboxUsesPlatformDefaultButExplicitConfigDoesNot(t *testing.T) {
+	r := platformDefaultTestResolver{fakeResolver{typ: sandbox.SandboxTypeDocker}}
+	mgr, pin, err := resolveSandboxForExecution(context.Background(), r, nil, nil, 7, "", "", nil)
+	require.NoError(t, err)
+	require.Equal(t, sandbox.SandboxTypeDocker, mgr.GetType())
+	require.Equal(t, SandboxPin{ConfigID: "managed-config", TenantID: 7}, pin)
+	_, pin, err = resolveSandboxForExecution(context.Background(), r, nil, nil, 7, "", "explicit", nil)
+	require.NoError(t, err)
+	require.Equal(t, "explicit", pin.ConfigID)
+}
+
 func (disabledPolicy) WorkspaceScriptsDisabled(context.Context, uint64) (bool, error) {
 	return true, nil
 }

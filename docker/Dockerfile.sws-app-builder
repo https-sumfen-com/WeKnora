@@ -1,0 +1,11 @@
+# Build with the same glibc/GCC runtime as the live image, not the newer
+# sandbox Debian runtime. The cached source image contains no deployment keys.
+FROM weknora-sws-checked:2026.12.08.1 AS cached
+FROM 172.16.1.122/weknora/weknora-app:2026.12.2.1
+RUN apt-get update && apt-get install -y --no-install-recommends libsqlite3-dev pkg-config && rm -rf /var/lib/apt/lists/*
+COPY --from=cached /usr/local/go /usr/local/go
+COPY --from=cached /root/go/pkg/mod /root/go/pkg/mod
+ENV PATH=/usr/local/go/bin:$PATH GOPROXY=https://goproxy.cn,direct GOCACHE=/root/.cache/go-build-bookworm CGO_ENABLED=1
+WORKDIR /src
+ENTRYPOINT []
+CMD ["sleep", "infinity"]

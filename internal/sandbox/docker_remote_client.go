@@ -91,15 +91,16 @@ type DockerRemoteClient struct {
 
 // dockerRuntimeSettings is the per-config slice of Config the adapter reads.
 type dockerRuntimeSettings struct {
-	Image       string
-	CPULimit    float64
-	MemoryBytes int64
-	PidsLimit   int64
-	NetworkMode string
-	Runtime     string
-	IdleTTL     time.Duration
-	HTTPTimeout time.Duration
-	Endpoint    dockerEndpoint
+	PlatformManaged bool
+	Image           string
+	CPULimit        float64
+	MemoryBytes     int64
+	PidsLimit       int64
+	NetworkMode     string
+	Runtime         string
+	IdleTTL         time.Duration
+	HTTPTimeout     time.Duration
+	Endpoint        dockerEndpoint
 }
 
 // NewDockerRemoteClient builds the adapter for one workspace config, reusing
@@ -153,19 +154,23 @@ func dockerSettingsFromConfig(cfg *Config) (dockerRuntimeSettings, error) {
 	if cfg == nil {
 		return dockerRuntimeSettings{}, errors.New("sandbox: docker client requires a config")
 	}
+	if !cfg.PlatformManaged && protectedPlatformTLSPath(cfg.DockerTLSCertPath) {
+		return dockerRuntimeSettings{}, errors.New("platform sandbox credentials are reserved for managed execution")
+	}
 	image := strings.TrimSpace(cfg.DockerImage)
 	if image == "" {
 		return dockerRuntimeSettings{}, errors.New("sandbox: docker backend requires an image")
 	}
 	settings := dockerRuntimeSettings{
-		Image:       image,
-		CPULimit:    cfg.DockerCPULimit,
-		MemoryBytes: cfg.DockerMemoryBytes,
-		PidsLimit:   cfg.DockerPidsLimit,
-		NetworkMode: strings.TrimSpace(cfg.DockerNetworkMode),
-		Runtime:     strings.TrimSpace(cfg.DockerRuntime),
-		IdleTTL:     cfg.DockerIdleTTL,
-		HTTPTimeout: cfg.DockerHTTPTimeout,
+		PlatformManaged: cfg.PlatformManaged,
+		Image:           image,
+		CPULimit:        cfg.DockerCPULimit,
+		MemoryBytes:     cfg.DockerMemoryBytes,
+		PidsLimit:       cfg.DockerPidsLimit,
+		NetworkMode:     strings.TrimSpace(cfg.DockerNetworkMode),
+		Runtime:         strings.TrimSpace(cfg.DockerRuntime),
+		IdleTTL:         cfg.DockerIdleTTL,
+		HTTPTimeout:     cfg.DockerHTTPTimeout,
 		Endpoint: dockerEndpoint{
 			Host:         strings.TrimSpace(cfg.DockerHost),
 			TLSCertPath:  strings.TrimSpace(cfg.DockerTLSCertPath),
@@ -351,6 +356,20 @@ func (c *DockerRemoteClient) hostConfig(policy RemoteNetworkPolicy) *container.H
 		// accumulates them until PidsLimit is exhausted and every further exec
 		// fails.
 		Init: &dockerInitProcess,
+	}
+	if c.settings.PlatformManaged {
+		// Instruction-only platform skills need no package installs. Bound all
+		// writes by tmpfs plus the container's own memory cgroup so filling a
+		// filesystem cannot exhaust the shared daemon's disk or another user.
+		hostConfig.ReadonlyRootfs = true
+		hostConfig.CapAdd = nil
+		hostConfig.NetworkMode = "none"
+		hostConfig.Tmpfs = map[string]string{
+			"/workspace": "rw,nosuid,nodev,size=256m,mode=1777",
+			"/var/lib":   "rw,nosuid,nodev,noexec,size=128m,mode=1777",
+			"/tmp":       "rw,nosuid,nodev,size=64m,mode=1777",
+			"/run":       "rw,nosuid,nodev,noexec,size=16m,mode=1777",
+		}
 	}
 	return hostConfig
 }

@@ -39,6 +39,9 @@ func (s *TenantSkillService) requireSkillTarget(ctx context.Context, tenantID ui
 	if cfg == nil {
 		return notFound
 	}
+	if cfg.Config != nil && cfg.Config.PlatformManaged {
+		return apperrors.NewForbiddenError("平台默认技能由平台统一发布，空间不能安装或改写")
+	}
 	return nil
 }
 

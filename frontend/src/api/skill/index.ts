@@ -48,9 +48,8 @@ export interface AgentScope {
   sourceTenantId?: string | number;
 }
 
-// Lists the skills executable on the current sandbox config. Without a
-// sandboxConfigId, or when skills_available is false, the caller should hide or
-// disable the skills UI.
+// Lists executable skills. An empty sandboxConfigId inherits the platform
+// default; skills_available=false means the picker should be hidden/disabled.
 //
 // Pass the agent for a shared one: its skills are installed on a sandbox config
 // in the OWNER's workspace, so looking them up in the caller's returns nothing.
