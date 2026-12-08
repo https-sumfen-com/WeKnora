@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import * as vue from 'vue'
+import * as helpers from './marketplaceHelpers'
+import { fixture, flush } from '../../../test-utils/vueFixture'
 
 test('marketplace installation never selects or mutates a shared sandbox', () => {
   const skill = readFileSync(new URL('./SkillMarketplacePanel.vue', import.meta.url), 'utf8')
@@ -55,4 +57,87 @@ test('late installation responses cannot expose account A data after switching t
   await new Promise<void>((resolve) => setImmediate(resolve))
   assert.equal(personal.rows.value[0].name, 'private-b')
   scope.stop()
+})
+
+test('the visible skill install action uses the personal API and updates only the current account', async t => {
+  const f = fixture(t)
+  const auth = vue.reactive({ currentUserId: 'account-a', hasRole: () => true })
+  const installs = new Map<string, any[]>()
+  const calls: { path: string; body: unknown; status: number }[] = []
+  const errors: string[] = []
+  const editor = { invalidate: t.mock.fn() }
+  const api = f.evaluate(readFileSync(new URL('../../../api/personal-marketplace.ts', import.meta.url), 'utf8'), {
+    '@/utils/request': {
+      get: async () => ({ data: installs.get(auth.currentUserId) || [] }),
+      post: async (path: string, body: unknown) => {
+        assert.equal(path, '/api/v1/marketplace/personal/skill/crop-calendar-planner')
+        assert.deepEqual(JSON.parse(JSON.stringify(body)), { inputs: {} })
+        const row = { id: 'install-a', kind: 'skill', marketplace_id: 'crop-calendar-planner', name: 'crop-calendar-planner' }
+        const previous = installs.get(auth.currentUserId) || []
+        calls.push({ path, body, status: previous.length ? 200 : 201 })
+        installs.set(auth.currentUserId, [row])
+        return { data: row }
+      },
+    },
+  })
+  const personal = f.evaluate(readFileSync(new URL('./usePersonalMarketplace.ts', import.meta.url), 'utf8'), {
+    vue, '@/stores/auth': { useAuthStore: () => auth },
+    '@/stores/editorResources': { useEditorResourcesStore: () => editor },
+    '@/api/personal-marketplace': api,
+  })
+  const item = { id: 'crop-calendar-planner', skill_name: 'crop-calendar-planner', title: '农事日历', category: 'agriculture', tags: [], description: '', featured: true, order: 1 }
+  const { vm } = f.component(new URL('./SkillMarketplacePanel.vue', import.meta.url), {
+    'vue-i18n': { useI18n: () => ({ locale: vue.ref('zh-CN') }) },
+    'tdesign-vue-next': { MessagePlugin: { success() {}, error: (message: string) => errors.push(message) } },
+    marked: { marked: { parse: (text: string) => text } }, dompurify: { default: { sanitize: (text: string) => text } },
+    '@/stores/auth': { useAuthStore: () => auth }, './usePersonalMarketplace': personal,
+    './marketplaceApi': { listMarketplaceSkills: async () => [item] }, './marketplaceHelpers': helpers,
+  }, { query: '' })
+  await flush()
+  await vm.handleInstall(item)
+  assert.equal(calls[0]?.status, 201)
+  assert.equal(vm.installedFor(item)?.id, 'install-a')
+  assert.equal(editor.invalidate.mock.callCount(), 1)
+  assert.deepEqual(errors, [])
+  auth.currentUserId = 'account-b'
+  await flush()
+  assert.equal(vm.installedFor(item), undefined)
+  assert.equal(installs.get('account-a')?.length, 1)
+  assert.equal(installs.get('account-b'), undefined)
+})
+
+test('legacy managed sandbox entry points render personal installation and keep managed images out of writable targets', () => {
+  const settings = readFileSync(new URL('../../settings/SkillSettings.vue', import.meta.url), 'utf8')
+  const panel = readFileSync(new URL('../../../components/SandboxSkillsPanel.vue', import.meta.url), 'utf8')
+  const input = readFileSync(new URL('../../../components/Input-field.vue', import.meta.url), 'utf8')
+  assert.match(settings, /<PersonalSkillLibrary v-if="personalSkillMode"/)
+  assert.match(settings, /!record\.config\?\.platform_managed/)
+  assert.match(panel, /<PersonalSkillLibrary v-if="record\?\.config\?\.platform_managed"/)
+  assert.match(input, /return skillMentionMode\(/)
+  assert.match(input, /skillItems = buildSkillMentionItems\(/)
+})
+
+test('an old platform sandbox link opens the personal market instead of the image installer', async t => {
+  const f = fixture(t)
+  const auth = vue.reactive({ currentUserId: 'a', currentTenantRole: 'admin', canAccessAllTenants: false, hasRole: () => true })
+  const route = vue.reactive({ params: { section: 'skills' }, query: { sandboxId: 'platform-generation' } })
+  const replace = t.mock.fn(async (_location: unknown) => {})
+  const getConfig = t.mock.fn(async (_id: string) => ({ data: { id: 'platform-generation', config: { platform_managed: true } } }))
+  const { vm } = f.component(new URL('./ToolboxCustom.vue', import.meta.url), {
+    'vue-router': { useRoute: () => route, useRouter: () => ({ replace }) },
+    'vue-i18n': { useI18n: () => ({ locale: vue.ref('zh-CN'), t: (key: string) => key }) },
+    '@/stores/auth': { useAuthStore: () => auth },
+    '@/stores/deploymentCapabilities': { useDeploymentCapabilitiesStore: () => ({ isSupported: () => true }) },
+    '@/api/personal-marketplace': { listPersonalMarketplace: async () => [] },
+    '@/api/system': { getSandboxConfigById: getConfig },
+    '@/config/toolbox': { TOOLBOX_ITEMS: [{ key: 'skills' }], canAccessToolboxSection: () => true,
+      toolboxLocation: () => ({ path: '/platform/toolbox/skills', query: {} }) },
+    './useInstalledCardEnricher': { useInstalledCardEnricher() {} },
+  })
+  await flush()
+  assert.equal(getConfig.mock.calls[0]?.arguments[0], 'platform-generation')
+  assert.equal(vm.customManagement, false)
+  assert.equal(vm.viewMode, 'market')
+  assert.equal(replace.mock.callCount(), 1)
+  assert.equal(JSON.stringify(replace.mock.calls[0]?.arguments[0]), JSON.stringify({ path: '/platform/toolbox/skills', query: {} }))
 })

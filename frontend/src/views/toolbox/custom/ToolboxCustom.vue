@@ -89,6 +89,7 @@
             ref="installedPanelRef"
             :key="sandboxId"
             :initial-sandbox-id="sandboxId"
+            :custom-management="!sandboxId"
             @count="counts.skills = $event"
           />
           <McpSettings
@@ -116,6 +117,7 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities'
 import { listPersonalMarketplace } from '@/api/personal-marketplace'
+import { getSandboxConfigById } from '@/api/system'
 import {
   TOOLBOX_ITEMS,
   canAccessToolboxSection,
@@ -161,7 +163,7 @@ const copy = computed(() => {
       searchMcp: '搜索连接器',
       installedBtn: '我已安装',
       backToMarket: '返回市场',
-      customSkill: '添加技能',
+      customSkill: '自定义技能',
       customMcp: '自定义连接器',
     }
   }
@@ -171,7 +173,7 @@ const copy = computed(() => {
     searchMcp: 'Search connectors',
     installedBtn: 'My Installs',
     backToMarket: 'Back to Market',
-    customSkill: 'Add Skill',
+    customSkill: 'Custom Skill',
     customMcp: 'Custom Connector',
   }
 })
@@ -233,14 +235,26 @@ const handleCustomAdd = async () => {
   installedPanelRef.value?.openAdd?.()
 }
 
-// 若带着 sandboxId 深度链接跳转过来（如从沙箱设置跳来），直接进入已安装管理页定位该沙箱
+// Resolve old deep links before opening an image installer. A managed target
+// must lead to personal consent, never an attempted write to the shared image.
+let sandboxLinkSequence = 0
 watch(
   sandboxId,
-  (val) => {
-    if (val && authStore.hasRole('admin')) {
-      customManagement.value = true
-      viewMode.value = 'installed'
+  async (val) => {
+    const sequence = ++sandboxLinkSequence
+    if (!val || !authStore.hasRole('admin')) return
+    const owner = authStore.currentUserId
+    const record = await getSandboxConfigById(val).catch(() => null)
+    if (sequence !== sandboxLinkSequence || owner !== authStore.currentUserId || val !== sandboxId.value) return
+    if (!record?.data) return
+    if (record.data.config?.platform_managed) {
+      customManagement.value = false
+      viewMode.value = 'market'
+      await router.replace(toolboxLocation('skills'))
+      return
     }
+    customManagement.value = true
+    viewMode.value = 'installed'
   },
   { immediate: true },
 )

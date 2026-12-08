@@ -1350,7 +1350,7 @@
                   @click.prevent="uiStore.openSettings('sandbox')">
                   {{ $t('agent.editor.goSandboxSettings') }}
                 </a>
-                <template v-if="hasSandboxSelected && canInstallSkills">
+                <template v-if="(hasSandboxSelected || personalSkillMode) && canInstallSkills">
                   <span class="sandbox-select-links__sep" aria-hidden="true">·</span>
                   <a
                     href="javascript:void(0)"
@@ -1374,15 +1374,15 @@
             </div>
             <div class="setting-control sandbox-select-control">
               <t-radio-group v-model="skillsSelectionMode">
-                <t-radio-button v-if="!hostOnly" value="inherit">继承默认技能</t-radio-button>
+                <t-radio-button v-if="!hostOnly" value="inherit">继承我的已安装技能</t-radio-button>
                 <t-radio-button value="all" :disabled="!canEnableSkills">{{ $t('agent.editor.skillsAll') }}</t-radio-button>
                 <t-radio-button value="selected" :disabled="!canEnableSkills">{{ $t('agent.editor.skillsSelected') }}</t-radio-button>
                 <t-radio-button value="none">{{ $t('agent.editor.skillsNone') }}</t-radio-button>
               </t-radio-group>
-              <p v-if="!hasSandboxSelected && sandboxConfigOptions.length > 1" class="desc empty-hint">
+              <p v-if="!personalSkillMode && !hasSandboxSelected && sandboxConfigOptions.length > 1" class="desc empty-hint">
                 {{ $t('agent.editor.skillsNeedSandbox') }}
               </p>
-              <p v-else-if="hasSandboxSelected && skillCatalog.length === 0" class="desc empty-hint">
+              <p v-else-if="(hasSandboxSelected || personalSkillMode) && catalogSkillRows.length === 0" class="desc empty-hint">
                 <span>{{ $t('agent.editor.noSkillsAvailable') }}</span>
                 <a
                   v-if="canInstallSkills"
@@ -1390,7 +1390,7 @@
                   class="go-settings-link"
                   @click.prevent="openSkillSettings"
                 >
-                  {{ $t('agent.editor.goSkillSettings') }}
+                  {{ personalSkillMode ? '安装到我的账户' : $t('agent.editor.goSkillSettings') }}
                 </a>
               </p>
             </div>
@@ -1911,6 +1911,7 @@ import { installUpgradable, servedPreviousText, upgradeVersions } from '@/utils/
 import { type WebSearchProviderEntity } from '@/api/web-search-provider';
 import {
   isNamedSandboxBackend,
+  getSandboxConfigById,
   type SandboxConfigRecord,
   type StorageEngineStatusItem,
   type PromptTemplate,
@@ -1922,6 +1923,7 @@ import { useOrganizationStore } from '@/stores/organization';
 import { useChatResourcesStore } from '@/stores/chatResources';
 import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities';
 import { HOST_SKILL_TARGET_ID, hostSkillTargetRecord, hostSkillsOnly } from '@/utils/skillTarget';
+import { personalSkillRuntime } from '@/utils/personalSkills';
 import { useEditorResourcesStore } from '@/stores/editorResources';
 import AgentAvatar from '@/components/AgentAvatar.vue';
 import PromptTemplateSelector from '@/components/PromptTemplateSelector.vue';
@@ -2179,10 +2181,14 @@ const skillTargetId = computed(() =>
   hostOnly.value ? HOST_SKILL_TARGET_ID : (formData.value.config.sandbox_config_id || ''),
 );
 const hasSandboxSelected = computed(() => !!skillTargetId.value);
+const boundSkillRecord = ref<SandboxConfigRecord | null>(null);
+let skillSyncSequence = 0;
+const personalSkillMode = computed(() => personalSkillRuntime(hostOnly.value, formData.value.config.sandbox_config_id,
+  boundSkillRecord.value ? [...chatResources.sandboxConfigs, boundSkillRecord.value] : chatResources.sandboxConfigs));
 const canEnableSkills = computed(() =>
-  hostOnly.value || hasSandboxSelected.value || namedSandboxConfigs().length === 1,
+  personalSkillMode.value || hostOnly.value || hasSandboxSelected.value || namedSandboxConfigs().length === 1,
 );
-const canInstallSkills = computed(() => authStore.hasRole('admin'));
+const canInstallSkills = computed(() => personalSkillMode.value ? authStore.hasRole('viewer') : authStore.hasRole('admin'));
 
 type CatalogSkillRow = SkillCatalogItem & {
   installed: boolean
@@ -2198,6 +2204,13 @@ type CatalogSkillRow = SkillCatalogItem & {
 }
 
 const catalogSkillRows = computed<CatalogSkillRow[]>(() => {
+  if (personalSkillMode.value) {
+    return (editorResources.skillsAvailable ? editorResources.skills : []).map(skill => ({
+      ...skill, id: skill.name, created_at: '', updated_at: '', installations: [],
+      installed: true, selectable: true, installStatus: 'ready', installEnabled: true,
+      upgradable: false, installVersion: '', servedNote: '',
+    }))
+  }
   const sandboxId = skillTargetId.value
   return skillCatalog.value.map((item) => {
     const inst = sandboxId
@@ -2218,11 +2231,12 @@ const catalogSkillRows = computed<CatalogSkillRow[]>(() => {
 
 const showCatalogSkillList = computed(() =>
   skillsSelectionMode.value !== 'none'
-  && hasSandboxSelected.value
+  && (hasSandboxSelected.value || personalSkillMode.value)
   && catalogSkillRows.value.length > 0,
 )
 
 const skillsSelectionHint = computed(() => {
+  if (personalSkillMode.value) return '仅使用当前账户已安装的技能；可在对话输入 @ 选择。未安装或已卸载的技能不可调用。'
   if (hostOnly.value) {
     if (skillsSelectionMode.value === 'all') return t('agent.editor.hostSkillsAllListHint')
     if (skillsSelectionMode.value === 'selected') return t('agent.editor.hostSelectSkillsDesc')
@@ -2277,6 +2291,7 @@ function isSkillBusy(skill: CatalogSkillRow): boolean {
 }
 
 function canInstallSkillRow(skill: CatalogSkillRow): boolean {
+  if (personalSkillMode.value) return false
   if (!canInstallSkills.value || !hasSandboxSelected.value) return false
   return !skill.installed || skill.installStatus === 'failed'
 }
@@ -2284,6 +2299,7 @@ function canInstallSkillRow(skill: CatalogSkillRow): boolean {
 // Upgrading writes the sandbox image through the same admin-only catalog
 // install, so it is offered, and even mentioned, only to those who can run it.
 function canUpgradeSkillRow(skill: CatalogSkillRow): boolean {
+  if (personalSkillMode.value) return false
   return canInstallSkills.value && hasSandboxSelected.value && skill.upgradable
 }
 
@@ -2306,6 +2322,7 @@ function namedSandboxConfigs(): SandboxConfigRecord[] {
 }
 
 function autoBindSoleSandbox() {
+  if (personalSkillMode.value) return
   if (hostOnly.value) return
   if (skillsSelectionMode.value === 'inherit') return
   if (skillsSelectionMode.value === 'none') return
@@ -2317,7 +2334,7 @@ function autoBindSoleSandbox() {
 }
 
 function openSkillSettings() {
-  const configId = skillTargetId.value
+  const configId = personalSkillMode.value ? '' : skillTargetId.value
   modalShell.requestClose(() => {
     void router.push(toolboxLocation('skills', configId || undefined))
   })
@@ -2335,6 +2352,7 @@ const skillProgressDesc = computed(() => {
 
 function sandboxRecordById(configId: string): SandboxConfigRecord | undefined {
   if (hostOnly.value && configId === HOST_SKILL_TARGET_ID) return hostSkillTargetRecord(t('settings.skills.hostTarget'))
+  if (boundSkillRecord.value?.id === configId) return boundSkillRecord.value
   return chatResources.sandboxConfigs.find((cfg) => cfg.id === configId)
 }
 
@@ -2388,13 +2406,28 @@ function pruneSelectedSkills() {
 }
 
 async function syncInstalledSkills(force = false) {
+  const sequence = ++skillSyncSequence
   autoBindSoleSandbox()
   const configId = skillTargetId.value
+  boundSkillRecord.value = null
+  if (!hostOnly.value && configId && configId !== '-' && !chatResources.sandboxConfigs.some(row => row.id === configId)) {
+    const result = await getSandboxConfigById(configId).catch(() => null)
+    if (sequence !== skillSyncSequence || configId !== skillTargetId.value) return
+    boundSkillRecord.value = result?.data || null
+  }
   // The editor only edits this workspace's agents, so the sandbox config is
   // local and needs no source-workspace scope.
   await editorResources.ensureSkills(configId, undefined, force)
+  if (sequence !== skillSyncSequence) return
+  if (personalSkillMode.value) {
+    skillCatalog.value = []
+    catalogReady.value = true
+    pruneSelectedSkills()
+    return
+  }
   try {
     await editorResources.ensureSkillCatalog(force)
+    if (sequence !== skillSyncSequence) return
     skillCatalog.value = [...editorResources.skillCatalog]
     catalogReady.value = true
   } catch {
@@ -2404,6 +2437,7 @@ async function syncInstalledSkills(force = false) {
 }
 
 async function installCatalogToCurrent(skill: CatalogSkillRow) {
+  if (personalSkillMode.value) { openSkillSettings(); return }
   const configId = skillTargetId.value
   if (!configId || installingCatalogId.value) return
   installingCatalogId.value = skill.id

@@ -1,5 +1,6 @@
 <template>
-  <div class="sandbox-skills-panel" :class="{
+  <PersonalSkillLibrary v-if="record?.config?.platform_managed" />
+  <div v-else class="sandbox-skills-panel" :class="{
     'sandbox-skills-panel--list': mode === 'list',
     'sandbox-skills-panel--focused': mode === 'list' && !!focusSkillId,
   }">
@@ -643,6 +644,7 @@ import {
   type SandboxConfigRecord,
 } from '@/api/system'
 import { installSkillCatalog, type SkillCatalogItem } from '@/api/skill'
+import PersonalSkillLibrary from '@/components/PersonalSkillLibrary.vue'
 import { installUpgradable, servedPreviousText, upgradeVersions } from '@/utils/skillUpgrade'
 import { MAX_SKILL_BUNDLE_SIZE_BYTES, MAX_SKILL_BUNDLE_SIZE_MB } from '@/utils/index'
 import { useAssistantDataChange } from '@/utils/assistantDataChange'
@@ -1203,7 +1205,7 @@ function overlayUninstallStatus(list: ConfigSkill[]): ConfigSkill[] {
 }
 
 async function loadSkills(silent = false) {
-  if (!props.record) return
+  if (!props.record || props.record.config?.platform_managed) return
   const generation = panelGeneration
   if (!silent) loading.value = true
   const previous = skillsSignature(skills.value)
@@ -1231,6 +1233,7 @@ async function loadSkills(silent = false) {
 }
 
 async function loadAll() {
+  if (props.record?.config?.platform_managed) return
   const tasks: Array<Promise<unknown>> = [loadSkills(), refreshImage()]
   if (props.mode === 'install') tasks.push(loadInstallerModel())
   await Promise.all(tasks)

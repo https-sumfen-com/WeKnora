@@ -1,2 +1,2 @@
-FROM 172.16.1.122/weknora/weknora-ui@sha256:57445088fdcb9443594f85aa29e2ce3b64b626836837b59defe39d2fe122be15
+FROM 172.16.1.122/weknora/weknora-ui@sha256:6603c525201af28b9ec3c97647f7f546815b0739423de772a06929239d810cd5
 COPY dist /usr/share/nginx/html
