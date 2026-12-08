@@ -45,6 +45,9 @@ builtin_agents:
       enable_query_expansion: true
       enable_rewrite: true
       fallback_strategy: "model"
+      model_id: "builtin-llm-default"
+      rerank_model_id: "builtin-rerank-default"
+      vlm_model_id: "builtin-vlm-default"
 
   - id: "builtin-smart-reasoning"
     avatar: ""
@@ -92,6 +95,9 @@ builtin_agents:
       vector_threshold: 0.5
       rerank_top_k: 10
       rerank_threshold: 0.3
+      model_id: "builtin-llm-default"
+      rerank_model_id: "builtin-rerank-default"
+      vlm_model_id: "builtin-vlm-default"
 
   - id: "builtin-data-analyst"
     avatar: "📊"
@@ -137,6 +143,9 @@ builtin_agents:
       vector_threshold: 0.5
       rerank_top_k: 5
       rerank_threshold: 0.3
+      model_id: "builtin-llm-default"
+      rerank_model_id: "builtin-rerank-default"
+      vlm_model_id: "builtin-vlm-default"
 
   - id: "builtin-wiki-researcher"
     avatar: "📚"
@@ -180,6 +189,9 @@ builtin_agents:
       vector_threshold: 0.5
       rerank_top_k: 10
       rerank_threshold: 0.3
+      model_id: "builtin-llm-default"
+      rerank_model_id: "builtin-rerank-default"
+      vlm_model_id: "builtin-vlm-default"
 
   - id: "builtin-wiki-fixer"
     avatar: "🔧"
@@ -229,6 +241,9 @@ builtin_agents:
       vector_threshold: 0.5
       rerank_top_k: 10
       rerank_threshold: 0.3
+      model_id: "builtin-llm-default"
+      rerank_model_id: "builtin-rerank-default"
+      vlm_model_id: "builtin-vlm-default"
 
   - id: "builtin-skill-installer"
     avatar: "📦"
@@ -271,6 +286,9 @@ builtin_agents:
       web_search_max_results: 0
       reflection_enabled: false
       multi_turn_enabled: true
+      model_id: "builtin-llm-default"
+      rerank_model_id: "builtin-rerank-default"
+      vlm_model_id: "builtin-vlm-default"
 
 
   - id: "builtin-weknora-assistant"
@@ -335,3 +353,6 @@ builtin_agents:
       vector_threshold: 0.5
       rerank_top_k: 10
       rerank_threshold: 0.3
+      model_id: "builtin-llm-default"
+      rerank_model_id: "builtin-rerank-default"
+      vlm_model_id: "builtin-vlm-default"
