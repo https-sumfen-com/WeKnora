@@ -105,3 +105,37 @@ export function getCatalogSkillFile(catalogId: string, path: string) {
     params: { path },
   });
 }
+
+let skillDisplayNameCache: Map<string, string> | null = null;
+let skillDisplayNameInflight: Promise<Map<string, string>> | null = null;
+
+/**
+ * Loads marketplace skill slug -> localized title mapping for display labels.
+ * Keeps canonical skill slugs unchanged in protocol payloads and fails softly.
+ */
+export async function loadMarketplaceSkillDisplayNames(): Promise<Map<string, string>> {
+  if (skillDisplayNameCache) return skillDisplayNameCache;
+  if (!skillDisplayNameInflight) {
+    skillDisplayNameInflight = get<{
+      data?: Array<{ id?: string; skill_name?: string; title?: string }>;
+    }>('/api/v1/marketplace/skills')
+      .then((res) => {
+        const map = new Map<string, string>();
+        for (const item of Array.isArray(res?.data) ? res.data : []) {
+          const title = (item.title || '').trim();
+          if (!title) continue;
+          for (const key of [item.skill_name, item.id]) {
+            const norm = (key || '').trim().toLowerCase();
+            if (norm && !map.has(norm)) map.set(norm, title);
+          }
+        }
+        if (map.size > 0) skillDisplayNameCache = map;
+        return map;
+      })
+      .catch(() => new Map<string, string>())
+      .finally(() => {
+        skillDisplayNameInflight = null;
+      });
+  }
+  return skillDisplayNameInflight;
+}

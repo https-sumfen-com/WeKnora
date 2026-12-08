@@ -40,3 +40,25 @@ test('@ offers only executable installed skills and preserves the canonical name
   assert.deepEqual(skillMentionItems(installed, false, 'all', [], ''), [])
   assert.deepEqual(skillMentionItems([], true, 'all', [], ''), [])
 })
+
+test('@ displays localized Chinese skill names while keeping canonical slugs and supporting Chinese search', () => {
+  const installed = [
+    { name: 'crop-disease-diagnosis', description: '鉴别真菌、细菌、病毒及虫害类型' },
+    { name: 'custom-local-skill', description: '自定义技能' },
+  ]
+  const displayNames = new Map([['crop-disease-diagnosis', '作物病虫害智能诊断']])
+  const byZh = skillMentionItems(installed, true, 'all', [], '病虫害', displayNames)
+  assert.deepEqual(byZh, [{
+    id: 'crop-disease-diagnosis',
+    name: '作物病虫害智能诊断',
+    type: 'skill',
+    skillName: 'crop-disease-diagnosis',
+    description: '鉴别真菌、细菌、病毒及虫害类型',
+  }])
+  const bySlug = skillMentionItems(installed, true, 'all', [], 'crop-disease', displayNames)
+  assert.equal(bySlug.length, 1)
+  assert.equal(bySlug[0]?.name, '作物病虫害智能诊断')
+  assert.equal(bySlug[0]?.skillName, 'crop-disease-diagnosis')
+  const fallback = skillMentionItems(installed, true, 'all', [], 'custom-local', displayNames)
+  assert.equal(fallback[0]?.name, 'custom-local-skill')
+})

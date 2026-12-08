@@ -141,3 +141,88 @@ test('an old platform sandbox link opens the personal market instead of the imag
   assert.equal(replace.mock.callCount(), 1)
   assert.equal(JSON.stringify(replace.mock.calls[0]?.arguments[0]), JSON.stringify({ path: '/platform/toolbox/skills', query: {} }))
 })
+
+test('personal installed skills show Chinese marketplace titles, icons, and support markdown preview', async t => {
+  const f = fixture(t)
+  const auth = vue.reactive({ currentUserId: 'account-a' })
+  const dialogs: any[] = []
+  const installedRows = [
+    {
+      id: 'inst-1',
+      kind: 'skill',
+      marketplace_id: 'crop-disease-diagnosis',
+      name: 'crop-disease-diagnosis',
+      description: '鉴别真菌、细菌、病毒及虫害类型',
+      version: '1.0.0',
+      content_hash: 'abc',
+      created_at: '',
+    },
+  ]
+  const marketSkill = {
+    id: 'crop-disease-diagnosis',
+    skill_name: 'crop-disease-diagnosis',
+    title: '作物病虫害智能诊断',
+    description: '鉴别真菌、细菌、病毒及虫害类型',
+    category: '植保诊断',
+    tags: ['病虫害', '植保'],
+    featured: true,
+    version: '1.0.0',
+    author: 'AgriAI',
+    icon_data_url: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=',
+    source_kind: 'dir',
+    has_scripts: false,
+    order: 1,
+  }
+  const detailCalls: string[] = []
+  const installHelpers = f.evaluate(readFileSync(new URL('./personalInstallHelpers.ts', import.meta.url), 'utf8'), {})
+  const { vm } = f.component(new URL('./PersonalMarketplaceInstalls.vue', import.meta.url), {
+    'vue-i18n': { useI18n: () => ({ locale: vue.ref('zh-CN') }) },
+    'tdesign-vue-next': {
+      DialogPlugin: { confirm: (opts: any) => { dialogs.push(opts); return { hide() {} } } },
+      MessagePlugin: { success() {}, error() {} },
+    },
+    marked: { marked: { parse: (text: string) => `<article>${text}</article>` } },
+    dompurify: { __esModule: true, default: { sanitize: (html: string) => html }, sanitize: (html: string) => html },
+    '@/stores/auth': { useAuthStore: () => auth },
+    './usePersonalMarketplace': {
+      usePersonalMarketplace: () => ({
+        rows: vue.ref(installedRows),
+        loading: vue.ref(false),
+        uninstall: async () => {},
+      }),
+    },
+    './marketplaceApi': {
+      listMarketplaceSkills: async () => [marketSkill],
+      listMarketplaceMCP: async () => [],
+      getMarketplaceSkillDetail: async (id: string) => {
+        detailCalls.push(id)
+        return { id, markdown: '# 作物病虫害智能诊断\n\n完整说明', files: ['SKILL.md', 'manifest.json'] }
+      },
+    },
+    './marketplaceHelpers': helpers,
+    './personalInstallHelpers': installHelpers,
+  }, { kind: 'skill' })
+
+  await flush()
+  const row = installedRows[0]!
+  assert.equal(vm.displayTitle(row), '作物病虫害智能诊断')
+  assert.equal(vm.iconDataUrl(row), marketSkill.icon_data_url)
+  assert.equal(vm.rowCategory(row), '植保诊断')
+
+  await vm.openPreview(row)
+  await flush()
+  assert.equal(vm.previewVisible, true)
+  assert.deepEqual(detailCalls, ['crop-disease-diagnosis'])
+  assert.deepEqual(vm.activeDetailFiles, ['SKILL.md', 'manifest.json'])
+  assert.match(vm.activeDetailHtml, /完整说明/)
+
+  vm.uninstall(row)
+  assert.equal(dialogs.length, 1)
+  assert.match(dialogs[0].body, /作物病虫害智能诊断/)
+
+  // Switching account closes open preview so previous account state never leaks
+  auth.currentUserId = 'account-b'
+  await flush()
+  assert.equal(vm.previewVisible, false)
+  assert.equal(vm.activeRow, null)
+})

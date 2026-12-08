@@ -1434,7 +1434,7 @@
                     </div>
                     <div class="skill-pick__body">
                       <div class="skill-pick__title-row">
-                        <span class="skill-name" :title="skill.name">{{ skill.name }}</span>
+                        <span class="skill-name" :title="skillDisplayTooltip(skill.name)">{{ skillDisplayName(skill.name) }}</span>
                         <span
                           v-if="!skill.selectable"
                           class="skill-pick__hint"
@@ -1906,7 +1906,7 @@ import {
 import { type ModelConfig } from '@/api/model';
 import { type AgentNotReadyReasonKey, agentRequiresRerankModel } from '@/utils/agent-readiness';
 import { normalizeLegacyToolNames } from '@/utils/legacy-tool-names';
-import { installSkillCatalog, type SkillCatalogItem } from '@/api/skill';
+import { installSkillCatalog, loadMarketplaceSkillDisplayNames, type SkillCatalogItem } from '@/api/skill';
 import { installUpgradable, servedPreviousText, upgradeVersions } from '@/utils/skillUpgrade';
 import { type WebSearchProviderEntity } from '@/api/web-search-provider';
 import {
@@ -1923,7 +1923,7 @@ import { useOrganizationStore } from '@/stores/organization';
 import { useChatResourcesStore } from '@/stores/chatResources';
 import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities';
 import { HOST_SKILL_TARGET_ID, hostSkillTargetRecord, hostSkillsOnly } from '@/utils/skillTarget';
-import { personalSkillRuntime } from '@/utils/personalSkills';
+import { personalSkillRuntime, resolveSkillDisplayName } from '@/utils/personalSkills';
 import { useEditorResourcesStore } from '@/stores/editorResources';
 import AgentAvatar from '@/components/AgentAvatar.vue';
 import PromptTemplateSelector from '@/components/PromptTemplateSelector.vue';
@@ -2203,6 +2203,15 @@ type CatalogSkillRow = SkillCatalogItem & {
   servedNote: string
 }
 
+const skillDisplayNames = ref<Map<string, string>>(new Map());
+function skillDisplayName(name: string): string {
+  return resolveSkillDisplayName(name, skillDisplayNames.value);
+}
+function skillDisplayTooltip(name: string): string {
+  const title = skillDisplayName(name);
+  return title !== name ? `${title} (${name})` : name;
+}
+
 const catalogSkillRows = computed<CatalogSkillRow[]>(() => {
   if (personalSkillMode.value) {
     return (editorResources.skillsAvailable ? editorResources.skills : []).map(skill => ({
@@ -2417,7 +2426,14 @@ async function syncInstalledSkills(force = false) {
   }
   // The editor only edits this workspace's agents, so the sandbox config is
   // local and needs no source-workspace scope.
-  await editorResources.ensureSkills(configId, undefined, force)
+  await Promise.all([
+    editorResources.ensureSkills(configId, undefined, force),
+    skillDisplayNames.value.size === 0 && typeof loadMarketplaceSkillDisplayNames === 'function'
+      ? loadMarketplaceSkillDisplayNames().then((map) => {
+          if (map.size > 0) skillDisplayNames.value = map
+        })
+      : Promise.resolve(),
+  ])
   if (sequence !== skillSyncSequence) return
   if (personalSkillMode.value) {
     skillCatalog.value = []

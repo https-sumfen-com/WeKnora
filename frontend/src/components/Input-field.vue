@@ -36,7 +36,12 @@ import { useChatResourcesStore } from '@/stores/chatResources';
 import { useEditorResourcesStore } from '@/stores/editorResources';
 import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities';
 import { hostSkillsOnly, mentionSkillTargetId } from '@/utils/skillTarget';
-import { skillMentionMode, skillMentionItems as buildSkillMentionItems } from '@/utils/personalSkills';
+import { loadMarketplaceSkillDisplayNames } from '@/api/skill';
+import {
+  resolveSkillDisplayName,
+  skillMentionMode,
+  skillMentionItems as buildSkillMentionItems,
+} from '@/utils/personalSkills';
 import { useI18n } from 'vue-i18n';
 import AttachmentUpload, { type AttachmentFile } from './AttachmentUpload.vue';
 import {
@@ -746,14 +751,32 @@ const selectedFiles = computed(() => {
   });
 });
 
+const skillDisplayNames = ref<Map<string, string>>(new Map());
+const ensureSkillDisplayNames = async () => {
+  if (skillDisplayNames.value.size > 0 || typeof loadMarketplaceSkillDisplayNames !== 'function') return;
+  const loaded = await loadMarketplaceSkillDisplayNames();
+  if (loaded.size > 0) skillDisplayNames.value = loaded;
+};
+
+watch(
+  [selectedSkillNames, showMention],
+  ([names, open]) => {
+    if ((names.length > 0 || open) && skillDisplayNames.value.size === 0) {
+      void ensureSkillDisplayNames();
+    }
+  },
+  { immediate: true },
+);
+
 const skillMentionItems = computed<MentionItem[]>(() => {
   return selectedSkillNames.value
     .filter((name: string) => isSkillAllowedByAgent(name))
     .map((name: string) => {
     const skill = editorResources.skills.find(s => s.name === name);
+    const canonical = skill?.name || name;
     return {
       id: name,
-      name: skill?.name || name,
+      name: resolveSkillDisplayName(canonical, skillDisplayNames.value),
       type: 'skill' as const,
       skillName: name,
       description: skill?.description || '',
@@ -1664,8 +1687,13 @@ const loadMentionItems = async (q: string, resetIndex = true, append = false) =>
         currentAgentScope.value,
       );
       if (isStale()) return;
+      if (typeof ensureSkillDisplayNames === 'function' && skillDisplayNames.value.size === 0) {
+        await ensureSkillDisplayNames();
+        if (isStale()) return;
+      }
       skillItems = buildSkillMentionItems(editorResources.skills, editorResources.skillsAvailable,
-        agentSkillsSelectionMode.value, agentSelectedSkills.value, q);
+        agentSkillsSelectionMode.value, agentSelectedSkills.value, q,
+        typeof skillDisplayNames !== 'undefined' ? skillDisplayNames.value : undefined);
     }
   }
 

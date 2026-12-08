@@ -18,12 +18,42 @@ export function skillMentionMode(mode: string | undefined, configId: string | un
   return 'none'
 }
 
+export function resolveSkillDisplayName(
+  skillName: string,
+  displayNames?: ReadonlyMap<string, string>,
+): string {
+  if (!displayNames || !skillName) return skillName
+  const key = skillName.trim().toLowerCase()
+  return displayNames.get(key) || displayNames.get(skillName) || skillName
+}
+
 /** Only consume the authenticated executable-skill response, never the marketplace/catalog. */
-export function skillMentionItems(skills: SkillInfo[], available: boolean, mode: SkillMentionMode, selected: string[], query: string): MentionItem[] {
+export function skillMentionItems(
+  skills: SkillInfo[],
+  available: boolean,
+  mode: SkillMentionMode,
+  selected: string[],
+  query: string,
+  displayNames?: ReadonlyMap<string, string>,
+): MentionItem[] {
   if (!available || mode === 'none') return []
   const keyword = query.toLowerCase()
   return skills
     .filter(skill => mode !== 'selected' || selected.includes(skill.name))
-    .filter(skill => !keyword || skill.name.toLowerCase().includes(keyword) || skill.description?.toLowerCase().includes(keyword))
-    .map(skill => ({ id: skill.name, name: skill.name, type: 'skill', skillName: skill.name, description: skill.description || '' }))
+    .map(skill => ({
+      skill,
+      displayName: resolveSkillDisplayName(skill.name, displayNames),
+    }))
+    .filter(({ skill, displayName }) =>
+      !keyword
+      || displayName.toLowerCase().includes(keyword)
+      || skill.name.toLowerCase().includes(keyword)
+      || skill.description?.toLowerCase().includes(keyword))
+    .map(({ skill, displayName }) => ({
+      id: skill.name,
+      name: displayName,
+      type: 'skill',
+      skillName: skill.name,
+      description: skill.description || '',
+    }))
 }
