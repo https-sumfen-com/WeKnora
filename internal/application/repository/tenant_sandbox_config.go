@@ -100,6 +100,7 @@ func (r *tenantSandboxConfigRepository) ListAll(
 ) ([]*types.TenantSandboxConfigEntity, error) {
 	var list []*types.TenantSandboxConfigEntity
 	err := r.db.WithContext(ctx).
+		Where("tenant_id <> ?", uint64(0)). // Platform head is a publication pointer, never an execution owner.
 		Order("tenant_id ASC, created_at ASC").
 		Find(&list).Error
 	if err != nil {

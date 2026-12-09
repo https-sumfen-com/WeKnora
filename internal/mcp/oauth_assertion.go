@@ -76,6 +76,11 @@ func (m *OAuthManager) AuthorizeWithAssertion(
 	if !principal.Valid() {
 		return fmt.Errorf("principal context is required to authorize OAuth MCP service %s", service.ID)
 	}
+	var scopeErr error
+	tenantID, scopeErr = personalOAuthTenant(service, tenantID, principal)
+	if scopeErr != nil {
+		return scopeErr
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), oauthAssertionTimeout)
 	defer cancel()
 

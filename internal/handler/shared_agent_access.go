@@ -89,8 +89,10 @@ func sharedAgentSkillScope(agent *types.CustomAgent) (allowed map[string]bool, e
 		return nil, false
 	}
 	switch agent.Config.SkillsSelectionMode {
-	case "all":
+	case "all", "inherit":
 		return nil, true
+	case "":
+		return nil, agent.Config.SandboxConfigID == ""
 	case "selected":
 		if len(agent.Config.SelectedSkills) == 0 {
 			return nil, false

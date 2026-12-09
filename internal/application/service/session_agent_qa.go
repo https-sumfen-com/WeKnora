@@ -583,12 +583,18 @@ func (s *sessionService) buildAgentConfig(
 	if s.hostDesktop {
 		skillConfigID, tenantSkills = hostSkillsForRun(ctx, s.tenantSkillRepo, s.hostSkillTree, sandboxTenantID)
 	} else {
-		skillConfigID, tenantSkills = skillsForRun(
+		skillConfigID, tenantSkills, agentConfig.PersonalMarketplaceOnly = skillsForRunWithPolicy(
 			ctx, s.sandboxPinner, s.sandboxConfigRepo, s.tenantSkillRepo,
 			sandboxTenantID, req.Session.ID, agentConfig.SandboxConfigID,
 		)
 	}
 	agentConfig.TenantSkills = tenantSkills
+	if agentConfig.PersonalMarketplaceOnly && len(tenantSkills) == 0 {
+		agentConfig.SkillsEnabled = false
+	}
+	if agentConfig.SandboxConfigID == "" && !s.hostDesktop {
+		agentConfig.SandboxConfigID = skillConfigID
+	}
 	if len(tenantSkills) > 0 {
 		// The config named here is the one the skills came from, which is the
 		// pinned one whenever it differs from the agent's - the only case the
@@ -737,7 +743,7 @@ func applyPerRequestSkillScope(
 	if len(requested) == 0 {
 		return
 	}
-	if skillsMode == "none" || skillsMode == "" {
+	if skillsMode == "none" || (skillsMode == "" && !agentConfig.SkillsEnabled) {
 		logger.Warnf(ctx, "Ignoring @skill mention: agent skills selection is disabled (mode=%s)", skillsMode)
 		return
 	}
@@ -904,7 +910,11 @@ func (s *sessionService) configureSkillsFromAgent(
 			agentConfig.SkillsEnabled = false
 			logger.Infof(ctx, "SkillsSelectionMode=selected but no skills selected: skills disabled")
 		}
-	case "none", "":
+	case "", "inherit":
+		// Unset agents inherit platform skills; an explicit none remains an opt-out.
+		agentConfig.SkillsEnabled = !s.hostDesktop && (customAgent.Config.SandboxConfigID == "" || customAgent.Config.SkillsSelectionMode == "inherit")
+		agentConfig.AllowedSkills = nil
+	case "none":
 		agentConfig.SkillsEnabled = false
 		logger.Infof(ctx, "SkillsSelectionMode=%s: skills disabled", customAgent.Config.SkillsSelectionMode)
 	default:

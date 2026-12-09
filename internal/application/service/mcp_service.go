@@ -416,6 +416,9 @@ func (s *mcpServiceService) TestMCPService(
 	if service.AuthConfig.IsOAuth() {
 		config.OAuthRepo = s.oauthRepo
 		config.TenantID, _ = types.TenantIDFromContext(ctx)
+		if service.OwnerUserID != "" {
+			config.TenantID = service.TenantID
+		}
 		config.Principal, _ = types.PrincipalFromContext(ctx)
 	}
 

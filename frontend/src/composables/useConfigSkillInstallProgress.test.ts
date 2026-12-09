@@ -339,3 +339,15 @@ test('a late upgrade cannot attach the old skill to the new config', async (t) =
   assert.equal(f.requests.length, 0)
   assert.equal(f.panel.value.upgradingId, '')
 })
+
+test('a managed platform panel never starts the legacy image installer or its progress requests', async t => {
+  const f = await panelFixture()
+  t.after(f.close)
+  f.record.value = { id: 'platform', config: { platform_managed: true } }
+  await flush()
+  assert.equal(f.requests[0]!.options.signal.aborted, true)
+  const requests = f.requests.length
+  await f.panel.value.loadAll()
+  assert.equal(f.requests.length, requests)
+  assert.deepEqual([...f.panel.value.skills], [])
+})

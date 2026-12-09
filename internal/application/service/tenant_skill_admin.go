@@ -24,6 +24,13 @@ func (s *TenantSkillService) ListUsableSkills(
 		_, rows := hostSkillsForRun(ctx, s.skills, s.host.SkillTree, tenantID)
 		return rows
 	}
+	if configID == "" && !s.host.Desktop {
+		var err error
+		configID, err = defaultSandboxConfigID(ctx, s.configs, tenantID)
+		if err != nil {
+			return nil
+		}
+	}
 	return effectiveTenantSkills(ctx, s.configs, s.skills, tenantID, configID)
 }
 

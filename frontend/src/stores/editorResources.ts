@@ -130,13 +130,8 @@ export const useEditorResourcesStore = defineStore('editorResources', () => {
   const skillsResource = createCachedResource(
     async () => {
       const scope = skillsRequestScope
-      // No sandbox config means no skills, for a shared agent too: its config
-      // id is part of the agent config this caller already holds. The backend
-      // re-reads it from the agent, so what is sent here only has to be
-      // non-empty when the agent actually has one.
-      if (!scope.configId) {
-        return { key: scope.key, available: false, list: [] as SkillInfo[] }
-      }
+      // Empty config now inherits the platform default. Let the authenticated
+      // backend select it and enforce the shared-agent scope.
       try {
         const skillsRes = await listSkills(scope.configId, scope.agent)
         return {

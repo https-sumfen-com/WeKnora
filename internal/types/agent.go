@@ -159,6 +159,9 @@ type AgentConfig struct {
 	// invoke. Runtime only: it is derived per turn from the config the agent
 	// selected, never stored on the agent record.
 	TenantSkills []*TenantSkillEntity `json:"-"`
+	// PersonalMarketplaceOnly forbids inheriting another account's connector
+	// through a shared agent or a legacy workspace-wide service list.
+	PersonalMarketplaceOnly bool `json:"-"`
 	// Per-request @mention pins (runtime only; injected as <must_use> in the user message).
 	PinnedMCPServiceIDs []string `json:"-"`
 	PinnedSkillNames    []string `json:"-"`

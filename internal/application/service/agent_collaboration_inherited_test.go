@@ -27,8 +27,9 @@ func TestInheritedChildSnapshotKeepsEffectiveScopeWithoutSecrets(t *testing.T) {
 		MCPSelectionMode: "selected", MCPServices: []string{"selected-mcp"},
 		SkillsEnabled: true, AllowedSkills: []string{"selected-skill"},
 		SandboxConfigID: "sandbox", LocalBrowserEnabled: true,
-		AssistantAccess: types.AssistantAccessAutoWrite,
-		KnowledgeBases:  []string{"kb"}, KnowledgeIDs: []string{"doc"},
+		PersonalMarketplaceOnly: true,
+		AssistantAccess:         types.AssistantAccessAutoWrite,
+		KnowledgeBases:          []string{"kb"}, KnowledgeIDs: []string{"doc"},
 		SearchTargets: types.SearchTargets{
 			{
 				Type: types.SearchTargetTypeKnowledge, KnowledgeBaseID: "kb", TenantID: 7,
@@ -77,6 +78,7 @@ func TestInheritedChildSnapshotKeepsEffectiveScopeWithoutSecrets(t *testing.T) {
 	require.Equal(t, "sandbox", restored.SandboxConfigID)
 	require.True(t, restored.LocalBrowserEnabled)
 	require.True(t, restored.MultiTurnEnabled)
+	require.True(t, restored.PersonalMarketplaceOnly, "queued workers must not drop personal installation restrictions")
 	require.Empty(t, restored.TenantSkills, "unavailable installed skills must not be restored from stale bodies")
 	tenant.AssistantConfig.MaxAccessLevel = types.AssistantAccessReadOnly
 	restored, err = svc.restoreInheritedConfig(ctx, &assistantChild, tenant)

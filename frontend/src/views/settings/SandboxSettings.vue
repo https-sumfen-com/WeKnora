@@ -59,6 +59,7 @@
       </div>
     </div>
 
+    <PlatformSandboxPanel v-if="authStore.isSystemAdmin" @saved="load" />
     <div class="sandbox-tabs-row">
       <t-tabs v-model="activeType" class="sandbox-type-tabs">
         <t-tab-panel value="all">
@@ -102,10 +103,11 @@
             <div class="sandbox-card__body">
               <div class="sandbox-card__header">
                 <h3 class="sandbox-card__title" :title="record.name">{{ record.name }}</h3>
+                <t-tag v-if="record.config?.platform_managed" theme="success" variant="light" size="small">平台默认 · 独立运行</t-tag>
                 <t-tag v-if="isLegacyRecord(record)" theme="warning" variant="light" size="small">
                   {{ $t('settings.sandbox.legacyConfig') }}
                 </t-tag>
-                <div class="sandbox-card__actions" @click.stop>
+                <div v-if="!record.config?.platform_managed" class="sandbox-card__actions" @click.stop>
                   <t-dropdown
                     :options="cardMenu(record)"
                     placement="bottom-right"
@@ -265,6 +267,8 @@ import { computed, onMounted, ref } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
+import PlatformSandboxPanel from '@/components/settings/PlatformSandboxPanel.vue'
 import SandboxConfigEditorDrawer from '@/components/SandboxConfigEditorDrawer.vue'
 import SandboxBackendBadge from '@/components/settings/SandboxBackendBadge.vue'
 import SettingDrawer from '@/components/settings/SettingDrawer.vue'
@@ -291,6 +295,7 @@ import {
 
 const { t } = useI18n()
 const router = useRouter()
+const authStore = useAuthStore()
 const confirmDelete = useConfirmDelete()
 const deploymentCapabilities = useDeploymentCapabilitiesStore()
 const dockerBackendEnabled = computed(() =>
@@ -525,6 +530,7 @@ function openCreate() {
 }
 
 function openEdit(record: SandboxConfigRecord) {
+	if (record.config?.platform_managed) return
   if (isLegacyRecord(record)) return
   editingRecord.value = record
   showEditor.value = true

@@ -21,6 +21,26 @@ type tenantSandboxConfigLoader struct {
 	now  func() time.Time
 }
 
+type defaultSandboxConfigReader interface {
+	DefaultSandboxConfig(context.Context, uint64) (*types.TenantSandboxConfigEntity, error)
+}
+
+func (l *tenantSandboxConfigLoader) DefaultConfigID(ctx context.Context, tenantID uint64) (string, error) {
+	return defaultSandboxConfigID(ctx, l.repo, tenantID)
+}
+
+func defaultSandboxConfigID(ctx context.Context, reader any, tenantID uint64) (string, error) {
+	defaults, ok := reader.(defaultSandboxConfigReader)
+	if !ok {
+		return "", nil
+	}
+	row, err := defaults.DefaultSandboxConfig(ctx, tenantID)
+	if err != nil || row == nil {
+		return "", err
+	}
+	return row.ID, nil
+}
+
 // NewTenantSandboxConfigLoader adapts the config repository onto the sandbox
 // package's loader contract.
 func NewTenantSandboxConfigLoader(
@@ -148,7 +168,7 @@ func workspaceScriptsDisabled(ctx context.Context, policy WorkspaceSandboxPolicy
 		logger.Warnf(ctx,
 			"[sandbox] failed to read workspace sandbox policy for %d: %v",
 			tenantID, err)
-		return false
+		return true // Fail closed: a policy read failure must not grant execution.
 	}
 	return disabled
 }

@@ -1,0 +1,9 @@
+# Shared offline runtime; marketplace instructions are granted per account.
+# No application keys,
+# Docker socket, host directories, port listeners or mutable shared volumes.
+FROM 172.16.1.122/weknora/sandbox-python-base@sha256:866411c135b507754efdf2fda51484be4d3d7d5173ed53cd083106132e710904
+RUN apt-get update && apt-get install -y --no-install-recommends git curl jq ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN mkdir -p /workspace/output /var/lib/weknora /opt/weknora/tenant/skills && chmod -R a-w /opt/weknora/tenant/skills
+WORKDIR /workspace
+ENV HOME=/tmp
+CMD ["sleep", "infinity"]

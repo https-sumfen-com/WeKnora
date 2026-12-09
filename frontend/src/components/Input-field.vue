@@ -36,6 +36,12 @@ import { useChatResourcesStore } from '@/stores/chatResources';
 import { useEditorResourcesStore } from '@/stores/editorResources';
 import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities';
 import { hostSkillsOnly, mentionSkillTargetId } from '@/utils/skillTarget';
+import { loadMarketplaceSkillDisplayNames } from '@/api/skill';
+import {
+  resolveSkillDisplayName,
+  skillMentionMode,
+  skillMentionItems as buildSkillMentionItems,
+} from '@/utils/personalSkills';
 import { useI18n } from 'vue-i18n';
 import AttachmentUpload, { type AttachmentFile } from './AttachmentUpload.vue';
 import {
@@ -371,7 +377,8 @@ const isMCPAllowedByAgent = (service: MCPService) => {
 
 const agentSkillsSelectionMode = computed<SelectionMode>(() => {
   if (!settingsStore.isAgentStreamMode || !hasAgentConfig.value) return 'none';
-  return normalizeSelectionMode(currentAgentConfig.value?.skills_selection_mode);
+  return skillMentionMode(currentAgentConfig.value?.skills_selection_mode, currentAgentConfig.value?.sandbox_config_id,
+    hostSkillsOnly(deploymentCapabilities.isSupported('settings.sandbox.remote'), deploymentCapabilities.isSupported('settings.sandbox.host')));
 });
 
 const agentSelectedSkills = computed<string[]>(() => {
@@ -744,14 +751,32 @@ const selectedFiles = computed(() => {
   });
 });
 
+const skillDisplayNames = ref<Map<string, string>>(new Map());
+const ensureSkillDisplayNames = async () => {
+  if (skillDisplayNames.value.size > 0 || typeof loadMarketplaceSkillDisplayNames !== 'function') return;
+  const loaded = await loadMarketplaceSkillDisplayNames();
+  if (loaded.size > 0) skillDisplayNames.value = loaded;
+};
+
+watch(
+  [selectedSkillNames, showMention],
+  ([names, open]) => {
+    if ((names.length > 0 || open) && skillDisplayNames.value.size === 0) {
+      void ensureSkillDisplayNames();
+    }
+  },
+  { immediate: true },
+);
+
 const skillMentionItems = computed<MentionItem[]>(() => {
   return selectedSkillNames.value
     .filter((name: string) => isSkillAllowedByAgent(name))
     .map((name: string) => {
     const skill = editorResources.skills.find(s => s.name === name);
+    const canonical = skill?.name || name;
     return {
       id: name,
-      name: skill?.name || name,
+      name: resolveSkillDisplayName(canonical, skillDisplayNames.value),
       type: 'skill' as const,
       skillName: name,
       description: skill?.description || '',
@@ -1460,6 +1485,7 @@ const mentionBrowserContext = computed(() => ({
   key: JSON.stringify([mentionAuth.user?.id, mentionAuth.selectedTenantId, mentionAuth.tenant?.id,
     props.sessionId, selectedAgentId.value, settingsStore.selectedAgentSourceTenantId,
     agentKBSelectionMode.value, [...agentKnowledgeBases.value].sort(), [...agentAllowedTools.value].sort(),
+    agentSkillsSelectionMode.value, [...agentSelectedSkills.value].sort(), currentAgentConfig.value?.sandbox_config_id,
     [...agentSupportedFileTypes.value].sort()]),
   agent_id: settingsStore.selectedAgentSourceTenantId ? selectedAgentId.value || undefined : undefined,
   agent_source_tenant_id: settingsStore.selectedAgentSourceTenantId || undefined,
@@ -1661,21 +1687,13 @@ const loadMentionItems = async (q: string, resetIndex = true, append = false) =>
         currentAgentScope.value,
       );
       if (isStale()) return;
-      skillItems = editorResources.skills
-        .filter(skill => isSkillAllowedByAgent(skill.name))
-        .map(skill => ({
-          id: skill.name,
-          name: skill.name,
-          type: 'skill' as const,
-          skillName: skill.name,
-          description: skill.description || '',
-        }))
-        .filter(skill => {
-          if (!q) return true;
-          const keyword = q.toLowerCase();
-          return skill.name.toLowerCase().includes(keyword)
-            || (skill.description || '').toLowerCase().includes(keyword);
-        });
+      if (typeof ensureSkillDisplayNames === 'function' && skillDisplayNames.value.size === 0) {
+        await ensureSkillDisplayNames();
+        if (isStale()) return;
+      }
+      skillItems = buildSkillMentionItems(editorResources.skills, editorResources.skillsAvailable,
+        agentSkillsSelectionMode.value, agentSelectedSkills.value, q,
+        typeof skillDisplayNames !== 'undefined' ? skillDisplayNames.value : undefined);
     }
   }
 

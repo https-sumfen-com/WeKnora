@@ -781,6 +781,9 @@ export interface SandboxSkillImage {
 }
 
 export interface SandboxConfig {
+	platform_managed?: boolean
+	platform_default_enabled?: boolean
+	platform_skills?: Array<{ name: string; description: string; instructions: string }>
   sandbox_type?: string
   default_timeout_sec?: number
   terminal_idle_disconnect_sec?: number
@@ -908,6 +911,14 @@ export interface SandboxConfigRecord {
   config: SandboxConfig
   created_at: string
   updated_at: string
+}
+
+export function getPlatformSandboxDefault(): Promise<{ data: SandboxConfigRecord | null }> {
+  return get('/api/v1/sandbox-configs/platform-default') as unknown as Promise<{ data: SandboxConfigRecord | null }>
+}
+
+export function publishPlatformSandboxDefault(enabled: boolean, config: SandboxConfig): Promise<{ data: SandboxConfigRecord }> {
+  return put('/api/v1/sandbox-configs/platform-default', { enabled, config }) as unknown as Promise<{ data: SandboxConfigRecord }>
 }
 
 /** Create/update payload. */

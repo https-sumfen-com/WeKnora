@@ -80,7 +80,9 @@ func TestBrowserSourceUnavailableDoesNotCreateFallbackEngine(t *testing.T) {
 }
 
 func TestBrowserSourceConfigPreservesOtherSelectionsAndResetsNextTurn(t *testing.T) {
-	svc := &sessionService{cfg: &config.Config{}, webSearchProviderRepo: &sharedAgentWebSearchRepo{}}
+	ctx := context.WithValue(t.Context(), types.TenantIDContextKey, uint64(1))
+	svc := &sessionService{cfg: &config.Config{}, webSearchProviderRepo: &sharedAgentWebSearchRepo{},
+		sandboxConfigRepo: &installConfigRepo{entity: usableSkillImageConfig("sandbox", 1)}}
 	req := &types.QARequest{
 		LocalBrowserEnabled: true, WebSearchEnabled: true,
 		Session: &types.Session{ID: "session", TenantID: 1},
@@ -89,7 +91,7 @@ func TestBrowserSourceConfigPreservesOtherSelectionsAndResetsNextTurn(t *testing
 			SandboxConfigID: "sandbox", SystemPrompt: "custom instructions",
 		}},
 	}
-	cfg, err := svc.buildAgentConfig(t.Context(), req, &types.Tenant{ID: 1}, 1)
+	cfg, err := svc.buildAgentConfig(ctx, req, &types.Tenant{ID: 1}, 1)
 	require.NoError(t, err)
 	require.True(t, cfg.LocalBrowserEnabled)
 	require.True(t, cfg.WebSearchEnabled)
@@ -100,7 +102,7 @@ func TestBrowserSourceConfigPreservesOtherSelectionsAndResetsNextTurn(t *testing
 	require.Equal(t, "custom instructions", cfg.SystemPrompt)
 	require.True(t, req.CustomAgent.Config.WebSearchEnabled)
 	req.LocalBrowserEnabled = false
-	cfg, err = svc.buildAgentConfig(t.Context(), req, &types.Tenant{ID: 1}, 1)
+	cfg, err = svc.buildAgentConfig(ctx, req, &types.Tenant{ID: 1}, 1)
 	require.NoError(t, err)
 	require.False(t, cfg.LocalBrowserEnabled)
 	require.True(t, cfg.WebSearchEnabled)

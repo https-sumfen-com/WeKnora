@@ -42,6 +42,7 @@ type inheritedAgentConfig struct {
 	AttachmentParseWaitTimeoutSec int                 `json:"attachment_parse_wait_timeout_sec"`
 	PinnedMCPServiceIDs           []string            `json:"pinned_mcp_service_ids"`
 	PinnedSkillNames              []string            `json:"pinned_skill_names"`
+	PersonalMarketplaceOnly       bool                `json:"personal_marketplace_only"`
 }
 
 func (c delegatedConfig) modelID() string {
@@ -65,6 +66,7 @@ func inheritedChildSnapshot(ctx context.Context, cfg *types.AgentConfig, toolNam
 		ProductDocs: cfg.ProductDocs, LocalBrowserEnabled: cfg.LocalBrowserEnabled,
 		AttachmentParseWaitTimeoutSec: cfg.AttachmentParseWaitTimeoutSec,
 		PinnedMCPServiceIDs:           cfg.PinnedMCPServiceIDs, PinnedSkillNames: cfg.PinnedSkillNames,
+		PersonalMarketplaceOnly: cfg.PersonalMarketplaceOnly,
 	}
 	if source.SandboxConfigID != "" {
 		inherited.SandboxConfigID = source.SandboxConfigID
@@ -128,6 +130,7 @@ func (s *sessionService) restoreInheritedConfig(
 	cfg.AttachmentParseWaitTimeoutSec = snapshot.AttachmentParseWaitTimeoutSec
 	cfg.PinnedMCPServiceIDs = snapshot.PinnedMCPServiceIDs
 	cfg.PinnedSkillNames = snapshot.PinnedSkillNames
+	cfg.PersonalMarketplaceOnly = snapshot.PersonalMarketplaceOnly
 	// Independent conversations keep their own follow-up history even if the
 	// source template disables history for ordinary end-user conversations.
 	cfg.MultiTurnEnabled = true
@@ -164,13 +167,19 @@ func (s *sessionService) restoreInheritedConfig(
 	// Resolve credentials and enabled skill bodies afresh, then intersect with
 	// the pinned names. New installations never expand a running child's scope.
 	var skills []*types.TenantSkillEntity
-	if cfg.SkillsEnabled && len(snapshot.SkillNames) > 0 {
-		if s.hostDesktop {
+	if s.hostDesktop {
+		if cfg.SkillsEnabled && len(snapshot.SkillNames) > 0 {
 			_, skills = hostSkillsForRun(ctx, s.tenantSkillRepo, s.hostSkillTree, tenant.ID)
-		} else {
-			sessionID, _ := types.SessionIDFromContext(ctx)
-			_, skills = skillsForRun(ctx, s.sandboxPinner, s.sandboxConfigRepo, s.tenantSkillRepo,
-				tenant.ID, sessionID, cfg.SandboxConfigID)
+		}
+	} else {
+		// Re-derive this even for old snapshots or a worker with skills disabled:
+		// MCP consent must not depend on whether that worker requested skills.
+		sessionID, _ := types.SessionIDFromContext(ctx)
+		_, current, personalOnly := skillsForRunWithPolicy(ctx, s.sandboxPinner, s.sandboxConfigRepo, s.tenantSkillRepo,
+			tenant.ID, sessionID, cfg.SandboxConfigID)
+		cfg.PersonalMarketplaceOnly = cfg.PersonalMarketplaceOnly || personalOnly
+		if cfg.SkillsEnabled && len(snapshot.SkillNames) > 0 {
+			skills = current
 		}
 	}
 	for _, skill := range skills {

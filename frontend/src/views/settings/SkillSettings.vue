@@ -1,5 +1,10 @@
 <template>
-  <div class="skill-settings">
+  <PersonalSkillLibrary v-if="personalSkillMode" ref="personalLibrary" @count="emit('count', $event)" />
+  <div v-else class="skill-settings">
+    <div v-if="!hostOnly && records.some(row => row.config?.platform_managed)" class="skill-settings__scripts-off" role="status">
+      <p>平台沙箱由平台统一维护。市场技能请安装到我的账户；此页仅管理自定义沙箱资源。</p>
+      <t-button theme="primary" variant="outline" @click="personalRequested = true">安装到我的账户</t-button>
+    </div>
     <div class="section-header">
       <div class="section-header__title-row">
         <h2>{{ $t('settings.skills.title') }}</h2>
@@ -392,6 +397,8 @@ import SkillFilesDrawer from '@/components/SkillFilesDrawer.vue'
 import SandboxBackendBadge from '@/components/settings/SandboxBackendBadge.vue'
 import SettingDrawer from '@/components/settings/SettingDrawer.vue'
 import ModelSelector from '@/components/ModelSelector.vue'
+import PersonalSkillLibrary from '@/components/PersonalSkillLibrary.vue'
+import { personalSkillRuntime } from '@/utils/personalSkills'
 import { useConfirmDelete } from '@/components/settings/useConfirmDelete'
 import { useConfigSkillInstallProgress } from '@/composables/useConfigSkillInstallProgress'
 import { matchesResourceQuery } from '@/utils/resourceListSearch'
@@ -421,12 +428,14 @@ import {
 import {
   isNamedSandboxBackend,
   listSandboxConfigs,
+  getSandboxConfigById,
   setSandboxWorkspacePolicy,
   type SandboxConfigRecord,
 } from '@/api/system'
 
 const props = defineProps<{
   initialSandboxId?: string
+  customManagement?: boolean
 }>()
 const emit = defineEmits<{ count: [value: number] }>()
 
@@ -448,6 +457,9 @@ const hostRecord = computed(() => hostSkillTargetRecord(t('settings.skills.hostT
 
 const loading = ref(false)
 const records = ref<SandboxConfigRecord[]>([])
+const personalLibrary = ref<{ openAdd: () => void } | null>(null)
+const personalRequested = ref(false)
+const personalSkillMode = computed(() => !hostOnly.value && (personalRequested.value || (!props.customManagement && personalSkillRuntime(hostOnly.value, props.initialSandboxId, records.value))))
 const scriptsDisabled = ref(false)
 const policySaving = ref(false)
 const catalog = ref<SkillCatalogItem[]>([])
@@ -502,7 +514,7 @@ let focusTimer: number | null = null
 const skillConfigs = computed(() =>
   hostOnly.value
     ? [hostRecord.value]
-    : records.value.filter((record) => isNamedSandboxBackend(record.sandbox_type)),
+    : records.value.filter((record) => isNamedSandboxBackend(record.sandbox_type) && !record.config?.platform_managed),
 )
 
 const addBusy = computed(() => uploading.value || addingFromSource.value)
@@ -580,7 +592,8 @@ const manageDesc = computed(() => {
 })
 
 function liveInstalls(item: SkillCatalogItem): SkillCatalogInstall[] {
-  return (item.installations || []).filter((inst) => inst.status && inst.status !== 'removed')
+  return (item.installations || []).filter((inst) => inst.status && inst.status !== 'removed'
+    && recordFor(inst.sandbox_config_id) && !recordFor(inst.sandbox_config_id)?.config?.platform_managed)
 }
 
 function canDelete(item: SkillCatalogItem): boolean {
@@ -998,6 +1011,7 @@ function resetAddWizard() {
 }
 
 async function openAdd() {
+  if (personalSkillMode.value) { personalLibrary.value?.openAdd(); return }
   resetAddWizard()
   await loadInstallerModel()
   showAdd.value = true
@@ -1288,9 +1302,16 @@ async function load() {
   try {
     await deploymentCapabilities.ensureLoaded()
     // Lite lists no configs but still reports the workspace script policy.
-    const [configRes] = await Promise.all([listSandboxConfigs(), loadCatalog()])
+    const configRes = await listSandboxConfigs()
     records.value = hostOnly.value ? [] : configRes?.data || []
+    // Older managed generations remain valid for pinned agents but are hidden
+    // from the default list. Resolve this exact tenant-scoped deep link too.
+    if (!hostOnly.value && props.initialSandboxId && !records.value.some(row => row.id === props.initialSandboxId)) {
+      const selected = await getSandboxConfigById(props.initialSandboxId).catch(() => null)
+      if (selected?.data) records.value = [...records.value, selected.data]
+    }
     scriptsDisabled.value = configRes?.workspace_scripts_disabled === true
+    if (!personalSkillMode.value) await loadCatalog()
   } catch (e: any) {
     MessagePlugin.error(e?.message || t('settings.skills.loadFailed'))
   } finally {

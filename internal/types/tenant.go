@@ -641,6 +641,12 @@ func (c *StorageEngineConfig) Scan(value interface{}) error {
 // It is self-contained: provider fields are not inherited from process
 // environment. Leaving a required provider field empty is rejected on save.
 type TenantSandboxConfig struct {
+	// Platform fields are server-owned. Workspace editors cannot create or
+	// modify them. Managed copies are immutable generations, not shared state.
+	PlatformManaged        bool                   `json:"platform_managed,omitempty"`
+	PlatformDefaultEnabled bool                   `json:"platform_default_enabled,omitempty"`
+	PlatformSkills         []PlatformSandboxSkill `json:"platform_skills,omitempty"`
+
 	// SandboxType is cube, e2b, or docker; disabled is the hidden policy row.
 	SandboxType string `json:"sandbox_type,omitempty"`
 

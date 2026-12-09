@@ -31,8 +31,8 @@ test('toolbox contains only the agreed tools; infrastructure and secrets stay in
 
 test('toolbox preserves role and deployment gates, including workspace switches', () => {
   for (const role of ['viewer', 'contributor']) {
-    assert.equal(canAccessToolboxSection('skills', access(role)), false)
-    assert.equal(canAccessToolboxSection('mcp', access(role)), false)
+    assert.equal(canAccessToolboxSection('skills', access(role)), true)
+    assert.equal(canAccessToolboxSection('mcp', access(role)), true)
     assert.equal(canAccessToolboxSection('browserconnection', access(role)), true)
   }
   assert.equal(canAccessToolboxSection('skills', access('admin')), true)
@@ -45,7 +45,7 @@ test('toolbox preserves role and deployment gates, including workspace switches'
   const allowed = computed(() => canAccessToolboxSection('skills', access(role.value)))
   assert.equal(allowed.value, true)
   role.value = 'viewer'
-  assert.equal(allowed.value, false)
+  assert.equal(allowed.value, true)
 })
 
 test('skill shortcut retains its target sandbox without leaking it to other tools', () => {

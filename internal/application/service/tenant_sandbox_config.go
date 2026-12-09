@@ -649,6 +649,9 @@ func (s *TenantSandboxConfigService) SetWorkspaceScriptsDisabled(
 func (s *TenantSandboxConfigService) Create(
 	ctx context.Context, tenantID uint64, in CreateSandboxConfigInput,
 ) (*types.TenantSandboxConfigEntity, error) {
+	if err := s.rejectPlatformConnectionReuse(ctx, in.Config); err != nil {
+		return nil, err
+	}
 	if err := validateNamedSandboxBackend(in.Config); err != nil {
 		return nil, err
 	}
@@ -680,11 +683,23 @@ func (s *TenantSandboxConfigService) Create(
 func (s *TenantSandboxConfigService) List(
 	ctx context.Context, tenantID uint64,
 ) ([]*types.TenantSandboxConfigEntity, error) {
+	defaultID, err := defaultSandboxConfigID(ctx, s.repo, tenantID)
+	if err != nil {
+		return nil, err
+	}
 	list, err := s.repo.ListByTenant(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
-	return filterPublicSandboxConfigs(list), nil
+	public := filterPublicSandboxConfigs(list)
+	visible := make([]*types.TenantSandboxConfigEntity, 0, len(public))
+	for _, row := range public {
+		if row.Config != nil && row.Config.PlatformManaged && row.ID != defaultID {
+			continue
+		}
+		visible = append(visible, row)
+	}
+	return visible, nil
 }
 
 // Get returns one config, or nil when absent.
@@ -723,6 +738,9 @@ func (s *TenantSandboxConfigService) QueryTemplates(
 		}
 		if entity == nil || types.IsSandboxWorkspacePolicyRow(entity) {
 			return nil, apperrors.NewNotFoundError("sandbox config not found")
+		}
+		if entity.Config != nil && entity.Config.PlatformManaged {
+			return nil, apperrors.NewForbiddenError("平台默认沙箱不能通过空间模板接口操作")
 		}
 		existing = entity.Config
 	}
@@ -1256,6 +1274,12 @@ func (s *TenantSandboxConfigService) Update(
 	if err != nil || entity == nil {
 		return nil, err
 	}
+	if entity.Config != nil && entity.Config.PlatformManaged {
+		return nil, apperrors.NewForbiddenError("平台默认沙箱为只读配置，请由平台管理员发布新版本")
+	}
+	if err := s.rejectPlatformConnectionReuse(ctx, in.Config); err != nil {
+		return nil, err
+	}
 	if types.IsSandboxWorkspacePolicyRow(entity) {
 		return nil, apperrors.NewBadRequestError("workspace policy cannot be edited here")
 	}
@@ -1341,6 +1365,9 @@ func (s *TenantSandboxConfigService) Delete(
 	// card the workspace still has, so absence is an explicit 404.
 	if entity == nil {
 		return apperrors.NewNotFoundError("sandbox config not found")
+	}
+	if entity.Config != nil && entity.Config.PlatformManaged {
+		return apperrors.NewForbiddenError("平台默认沙箱不能由空间删除")
 	}
 	if types.IsSandboxWorkspacePolicyRow(entity) {
 		return apperrors.NewBadRequestError("workspace policy cannot be deleted here")

@@ -41,12 +41,22 @@ func skillsForRun(
 	sessionID string,
 	agentConfigID string,
 ) (string, []*types.TenantSkillEntity) {
+	id, rows, _ := skillsForRunWithPolicy(ctx, pinner, configs, skills, tenantID, sessionID, agentConfigID)
+	return id, rows
+}
+
+// Derive consent from the same pinned config and owner as the running sandbox,
+// not the current agent's workspace. Failed permission reads fail closed.
+func skillsForRunWithPolicy(
+	ctx context.Context, pinner *SessionSandboxPinner, configs skillImageConfigReader,
+	skills installedSkillLister, tenantID uint64, sessionID, agentConfigID string,
+) (string, []*types.TenantSkillEntity, bool) {
 	configID := agentConfigID
 	pinned, err := sandboxConfigForExistingSandbox(ctx, pinner, sessionID)
 	if err != nil {
 		logger.Warnf(ctx, "[skill] read the pinned sandbox config of session %s failed: %v",
 			sessionID, err)
-		return "", nil
+		return "", nil, true
 	}
 	if !pinned.IsZero() {
 		configID = pinned.ConfigID
@@ -56,7 +66,24 @@ func skillsForRun(
 		// what keeps the two from drifting apart again.
 		tenantID = pinned.TenantOr(tenantID)
 	}
-	return configID, effectiveTenantSkills(ctx, configs, skills, tenantID, configID)
+	if configID == "" {
+		if executionTenant, ok := types.SandboxTenantIDFromContext(ctx); ok && executionTenant != 0 {
+			tenantID = executionTenant
+		}
+		configID, err = defaultSandboxConfigID(ctx, configs, tenantID)
+		if err != nil {
+			logger.Warnf(ctx, "[skill] platform default unavailable: %v", err)
+			return "", nil, true
+		}
+	}
+	if configs == nil || configID == "" {
+		return configID, nil, true
+	}
+	cfg, err := configs.GetByID(ctx, tenantID, configID)
+	if err != nil || cfg == nil || cfg.Config == nil {
+		return configID, nil, true
+	}
+	return configID, effectiveTenantSkills(ctx, configs, skills, tenantID, configID), cfg.Config.PlatformManaged
 }
 
 // effectiveTenantSkills returns the installed skills this run can actually
@@ -86,7 +113,7 @@ func effectiveTenantSkills(
 	tenantID uint64,
 	configID string,
 ) []*types.TenantSkillEntity {
-	if configs == nil || skills == nil || configID == "" || tenantID == 0 {
+	if configs == nil || configID == "" || tenantID == 0 {
 		return nil
 	}
 
@@ -99,9 +126,26 @@ func effectiveTenantSkills(
 	if cfgEntity == nil || cfgEntity.Config == nil {
 		return nil
 	}
+	if cfgEntity.Config.PlatformManaged {
+		type personalReader interface {
+			PersonalSkills(context.Context, uint64, string) ([]*types.TenantSkillEntity, error)
+		}
+		if reader, ok := configs.(personalReader); ok {
+			rows, err := reader.PersonalSkills(ctx, tenantID, configID)
+			if err != nil {
+				logger.Warnf(ctx, "[skill] personal installations unavailable: %v", err)
+				return nil
+			}
+			return rows
+		}
+		return nil
+	}
 	// Server-provided skills do not depend on the skill image: they describe
 	// tools that are in the base template itself.
 	builtin := builtinSkillRows(ctx, cfgEntity.Config, tenantID, configID)
+	if skills == nil {
+		return builtin
+	}
 	if !sandbox.SkillImageActive(cfgEntity.Config) {
 		if image := cfgEntity.Config.SkillImage; image != nil && image.SnapshotID != "" {
 			logger.Warnf(ctx,

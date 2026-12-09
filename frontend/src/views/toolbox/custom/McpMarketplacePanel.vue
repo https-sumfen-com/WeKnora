@@ -7,7 +7,7 @@
     <template v-else>
       <div v-if="marketItems.length === 0" class="market-empty">
         <EmptyState icon="tools" :title="copy.emptyTitle" :description="copy.emptyDesc">
-          <t-button v-if="canManage" theme="primary" @click="$emit('open-custom-add')">
+          <t-button v-if="authStore.hasRole('admin')" theme="primary" @click="$emit('open-custom-add')">
             {{ copy.customAdd }}
           </t-button>
         </EmptyState>
@@ -270,19 +270,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { MessagePlugin } from 'tdesign-vue-next'
 import EmptyState from '@/components/EmptyState.vue'
 import { useAuthStore } from '@/stores/auth'
-import { createMCPService, listMCPServices, type MCPService } from '@/api/mcp-service'
+import { listMCPServices, type MCPService } from '@/api/mcp-service'
+import { usePersonalMarketplace } from './usePersonalMarketplace'
 import { listMarketplaceMCP, type MarketplaceMCPItem } from './marketplaceApi'
 import {
   ALL_CATEGORY,
-  buildMcpCreatePayload,
   extractCategories,
   filterMarketplaceItems,
-  findInstalledMcpService,
   getMarketBadgePalette,
   getMarketInitial,
 } from './marketplaceHelpers'
@@ -301,7 +300,8 @@ const emit = defineEmits<{
 const { locale } = useI18n()
 const authStore = useAuthStore()
 
-const canManage = computed(() => authStore.hasRole('admin'))
+const personal = usePersonalMarketplace('mcp')
+const canManage = computed(() => Boolean(authStore.currentUserId))
 
 const copy = computed(() => {
   const isZh = !locale.value || locale.value.toLowerCase().startsWith('zh')
@@ -315,8 +315,8 @@ const copy = computed(() => {
       noDesc: '暂无描述',
       installAction: '一键添加',
       installedAction: '已安装，点击前往管理',
-      noPermission: '仅空间管理员可添加连接器',
-      installNow: '一键添加',
+      noPermission: '请先登录个人账户',
+      installNow: '安装到我的账户',
       manageInstalled: '管理已安装',
       installed: '已安装',
       notInstalled: '未安装',
@@ -326,7 +326,7 @@ const copy = computed(() => {
       configureTitle: '配置并添加',
       confirmInstall: '确认添加',
       missingRequired: '请填写必填项：',
-      installedSuccess: '连接器添加成功',
+      installedSuccess: '连接器已安装到我的账户',
       installFailed: '连接器添加失败',
       usageTitle: '使用说明',
       connectionTitle: '接入配置',
@@ -338,13 +338,14 @@ const copy = computed(() => {
       requiredTag: '必填',
       optionalTag: '可选',
       noExtraConfigHint: '开箱即用，无需填写额外密钥或地址，点击即可一键添加',
-      installedInfoTitle: '当前空间运行状态',
+      installedInfoTitle: '个人连接器状态',
       enabledStateLabel: '服务状态',
       stateEnabled: '已启用',
       stateDisabled: '已停用',
       syncedToolsLabel: '已同步工具',
       toolsUnit: '个工具',
-      toolsNotSynced: '尚未同步（可在已安装中测试连接）',
+      toolsNotSynced: '尚未同步，首次调用时发现工具',
+      unsupportedStdio: '当前平台不支持 stdio 连接器，不会在应用主机启动命令',
     }
   }
   return {
@@ -356,8 +357,8 @@ const copy = computed(() => {
     noDesc: 'No description',
     installAction: 'Install',
     installedAction: 'Installed — manage',
-    noPermission: 'Only workspace admins can add connectors',
-    installNow: 'Add Now',
+    noPermission: 'Sign in to your account first',
+    installNow: 'Install to My Account',
     manageInstalled: 'Manage Installed',
     installed: 'Installed',
     notInstalled: 'Not installed',
@@ -379,13 +380,14 @@ const copy = computed(() => {
     requiredTag: 'Required',
     optionalTag: 'Optional',
     noExtraConfigHint: 'Ready out of the box — no credentials required for one-click install.',
-    installedInfoTitle: 'Workspace Status',
+    installedInfoTitle: 'My Connector Status',
     enabledStateLabel: 'Status',
     stateEnabled: 'Enabled',
     stateDisabled: 'Disabled',
     syncedToolsLabel: 'Synced Tools',
     toolsUnit: 'tools',
     toolsNotSynced: 'Not synced yet',
+    unsupportedStdio: 'Stdio connectors are not supported. No commands will run on the application host.',
   }
 })
 
@@ -449,7 +451,8 @@ function transportLabel(type: string): string {
 }
 
 function installedFor(item: MarketplaceMCPItem): MCPService | undefined {
-  return findInstalledMcpService(item, installedServices.value)
+  const installation = personal.rows.value.find((row) => row.marketplace_id === item.id)
+  return installation ? installedServices.value.find((svc) => svc.id === installation.mcp_service_id) : undefined
 }
 
 function actionTooltip(item: MarketplaceMCPItem): string {
@@ -474,14 +477,20 @@ function goManageInstalled() {
 }
 
 async function refreshInstalled() {
+  const owner = authStore.currentUserId
   try {
-    const list = await listMCPServices()
-    installedServices.value = Array.isArray(list) ? list : []
-    emit('installed-count', installedServices.value.length)
+    const [list] = await Promise.all([listMCPServices(), personal.refresh()])
+    if (owner === authStore.currentUserId) installedServices.value = Array.isArray(list) ? list : []
   } catch {
     // Keep previous snapshot
   }
 }
+watch(() => authStore.currentUserId, () => {
+  installedServices.value = []
+  closeConfigDialog()
+  if (authStore.currentUserId) void refreshInstalled()
+})
+watch(() => personal.rows.value.length, (count) => emit('installed-count', count), { immediate: true })
 
 async function loadAll() {
   loading.value = true
@@ -512,6 +521,10 @@ function handleActionClick(item: MarketplaceMCPItem) {
 
 function handleInstallTrigger(item: MarketplaceMCPItem) {
   if (!canManage.value || installingIds.value.has(item.id)) return
+  if (item.transport_type === 'stdio') {
+    MessagePlugin.warning(copy.value.unsupportedStdio)
+    return
+  }
   const fields = item.required_inputs || []
   if (fields.length > 0) {
     pendingMcpItem.value = item
@@ -528,6 +541,7 @@ function handleInstallTrigger(item: MarketplaceMCPItem) {
 function closeConfigDialog() {
   configDialogVisible.value = false
   pendingMcpItem.value = null
+  for (const key of Object.keys(configFormValues)) delete configFormValues[key]
 }
 
 async function submitMcpConfigInstall() {
@@ -541,8 +555,7 @@ async function submitMcpConfigInstall() {
   }
   submittingConfig.value = true
   try {
-    await doCreateMcp(item, { ...configFormValues })
-    closeConfigDialog()
+    if (await doCreateMcp(item, { ...configFormValues })) closeConfigDialog()
   } finally {
     submittingConfig.value = false
   }
@@ -551,13 +564,13 @@ async function submitMcpConfigInstall() {
 async function doCreateMcp(item: MarketplaceMCPItem, userInputs: Record<string, string>) {
   setInstalling(item.id, true)
   try {
-    const payload = buildMcpCreatePayload(item, userInputs)
-    // Install strictly through official WeKnora API
-    await createMCPService(payload)
+    await personal.install(item.id, userInputs)
     await refreshInstalled()
     MessagePlugin.success(copy.value.installedSuccess)
+    return true
   } catch (err: any) {
     MessagePlugin.error(err?.message || copy.value.installFailed)
+    return false
   } finally {
     setInstalling(item.id, false)
   }

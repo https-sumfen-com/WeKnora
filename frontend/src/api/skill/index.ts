@@ -48,9 +48,8 @@ export interface AgentScope {
   sourceTenantId?: string | number;
 }
 
-// Lists the skills executable on the current sandbox config. Without a
-// sandboxConfigId, or when skills_available is false, the caller should hide or
-// disable the skills UI.
+// Lists executable skills. An empty sandboxConfigId inherits the platform
+// default; skills_available=false means the picker should be hidden/disabled.
 //
 // Pass the agent for a shared one: its skills are installed on a sandbox config
 // in the OWNER's workspace, so looking them up in the caller's returns nothing.
@@ -105,4 +104,38 @@ export function getCatalogSkillFile(catalogId: string, path: string) {
   return get<{ data: ConfigSkillFileContent }>(`/api/v1/skills/catalog/${catalogId}/files/content`, {
     params: { path },
   });
+}
+
+let skillDisplayNameCache: Map<string, string> | null = null;
+let skillDisplayNameInflight: Promise<Map<string, string>> | null = null;
+
+/**
+ * Loads marketplace skill slug -> localized title mapping for display labels.
+ * Keeps canonical skill slugs unchanged in protocol payloads and fails softly.
+ */
+export async function loadMarketplaceSkillDisplayNames(): Promise<Map<string, string>> {
+  if (skillDisplayNameCache) return skillDisplayNameCache;
+  if (!skillDisplayNameInflight) {
+    skillDisplayNameInflight = get<{
+      data?: Array<{ id?: string; skill_name?: string; title?: string }>;
+    }>('/api/v1/marketplace/skills')
+      .then((res) => {
+        const map = new Map<string, string>();
+        for (const item of Array.isArray(res?.data) ? res.data : []) {
+          const title = (item.title || '').trim();
+          if (!title) continue;
+          for (const key of [item.skill_name, item.id]) {
+            const norm = (key || '').trim().toLowerCase();
+            if (norm && !map.has(norm)) map.set(norm, title);
+          }
+        }
+        if (map.size > 0) skillDisplayNameCache = map;
+        return map;
+      })
+      .catch(() => new Map<string, string>())
+      .finally(() => {
+        skillDisplayNameInflight = null;
+      });
+  }
+  return skillDisplayNameInflight;
 }
