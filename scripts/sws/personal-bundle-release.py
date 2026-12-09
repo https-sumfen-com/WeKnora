@@ -71,6 +71,29 @@ def save(name, value):
         json.dump(value, file, indent=2)
 
 
+def private_new_file(path):
+    # Path.open has no opener argument. Use the built-in open to preserve
+    # exclusive creation and explicit 0600 on all supported Python versions.
+    return open(path, "x", opener=lambda p, flags: os.open(p, flags, 0o600))
+
+
+def self_test():
+    path = OPS / ("release-selftest-" + __import__("uuid").uuid4().hex)
+    try:
+        with private_new_file(path) as file:
+            file.write("exclusive-private-fixture\n")
+        assert path.stat().st_mode & 0o777 == 0o600
+        try:
+            private_new_file(path)
+        except FileExistsError:
+            pass
+        else:
+            raise AssertionError("exclusive file was overwritten")
+    finally:
+        path.unlink()  # Exact unique test file only.
+    print("release_private_file_creation_and_exclusive_mode_regression_passed")
+
+
 def drain():
     helper = Path("/home/dev/weknora-sandbox-ops/20261208-rootless/count-active-work.py")
     # This helper was read and reviewed; it only SCANs/counts Redis entries.
@@ -102,7 +125,10 @@ def preflight():
                          "WHERE tenant_id=0 AND id='cd348c6a-a5da-44c2-91d8-f8f845de446b' AND deleted_at IS NULL; COMMIT;"))
     assert cfg == {"image": SANDBOX, "enabled": True, "mode": "session", "network": "none"}
     info = json.loads(run("docker", "inspect", current_app()))[0]
-    assert info["Config"].get("User", "") in ("", "0", "root", "0:0")
+    # The image entrypoint uses gosu: Config.User and `docker exec id` can
+    # both say root while the actual Go process is uid 1000. Inspect PID 1.
+    runtime_uid = int(run("docker", "exec", current_app(), "awk", "/^Uid:/ {print $2}", "/proc/1/status"))
+    assert runtime_uid == 1000, "unverified runtime identity; do not create a wrongly owned private store"
     assert any(m["Source"] == str(STORE.parent) and m["Destination"] == "/app/config" and m["RW"] for m in info["Mounts"])
     assert STORE.parent.resolve() == STORE.parent and not STORE.is_symlink()
     filesystem = run("findmnt", "-T", str(STORE.parent), "-n", "-o", "FSTYPE")
@@ -121,7 +147,8 @@ def prepare():
     assert OPS.resolve() == OPS and OPS.stat().st_uid == 0 and OPS.stat().st_mode & 0o077 == 0
     if not STORE.exists():
         STORE.mkdir(mode=0o700)
-    assert STORE.resolve() == STORE and STORE.stat().st_uid == 0 and STORE.stat().st_mode & 0o077 == 0
+        os.chown(STORE, 1000, 1000)
+    assert STORE.resolve() == STORE and STORE.stat().st_uid == 1000 and STORE.stat().st_mode & 0o077 == 0
     probe = STORE / (".release-lock-check-" + __import__("uuid").uuid4().hex)
     fd = os.open(probe, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
     try:
@@ -187,7 +214,7 @@ def backup():
         # Parse the actual archive with the same major tool; do NOT restore it
         # into any database. The schema/table listing remains private.
         try:
-            with dump.open("rb") as file, (attempt / "pg18-archive-list.private").open("x", opener=lambda p, flags: os.open(p, flags, 0o600)) as listing:
+            with dump.open("rb") as file, private_new_file(attempt / "pg18-archive-list.private") as listing:
                 result = subprocess.run(common + ["-i", "--entrypoint", "/usr/lib/postgresql/18/bin/pg_restore", image, "--list"],
                                         stdin=file, stdout=listing, stderr=subprocess.DEVNULL, timeout=60)
                 assert result.returncode == 0, "backup archive could not be parsed"
@@ -217,9 +244,52 @@ def backup():
         credentials.unlink()  # Only the temporary root-only credential file.
 
 
+def verify_existing(attempt_name):
+    # Recovery is for a completed pg_dump whose following Python validation
+    # failed. Both TOC and ALL data must still decode before any proof exists.
+    preflight()
+    assert re.fullmatch(r"backup-[a-f0-9]{32}", attempt_name or "")
+    attempt = OPS / attempt_name
+    assert attempt.resolve() == attempt and attempt.stat().st_uid == 0 and attempt.stat().st_mode & 0o077 == 0
+    dump = attempt / "database-before-138.dump"
+    assert not dump.is_symlink() and dump.stat().st_uid == 0 and dump.stat().st_mode & 0o077 == 0 and dump.stat().st_size > 1024
+    assert not list(attempt.glob("*.env")), "temporary credentials must already be gone"
+    image = "172.16.1.122/infra/spilo-18-paradedb@sha256:2f800cb4040f2cb040eec544a6dfdbc8537f8ff2e9d314859346db546857c6f7"
+    name = "weknora-personal-backup-verify-" + __import__("uuid").uuid4().hex
+    args = ["docker", "run", "--rm", "-i", "--name", name, "--label", "weknora.personal.fixture=pg18-release-backup-20261209",
+            "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+            "--memory", "1g", "--memory-swap", "1g", "--cpus", "0.5", "--pids-limit", "128", "--user", "101:103",
+            "--entrypoint", "/usr/lib/postgresql/18/bin/pg_restore", image]
+    try:
+        with dump.open("rb") as file, private_new_file(attempt / "pg18-archive-list-recovered.private") as listing:
+            result = subprocess.run(args + ["--list"], stdin=file, stdout=listing, stderr=subprocess.DEVNULL, timeout=60)
+            assert result.returncode == 0, "archive TOC failed"
+        with dump.open("rb") as file:
+            result = subprocess.run(args + ["--file=/dev/null", "--no-owner", "--no-privileges"], stdin=file,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1800)
+            assert result.returncode == 0, "full archive payload failed; not a valid backup"
+    finally:
+        remaining = run("docker", "ps", "-aq", "--filter", "name=^/" + name + "$")
+        if remaining:
+            actual = json.loads(run("docker", "inspect", remaining))[0]
+            assert actual["Name"] == "/" + name and actual["Config"]["Labels"]["weknora.personal.fixture"] == "pg18-release-backup-20261209"
+            run("docker", "rm", "--force", actual["Id"])
+    checksum = hashlib.sha256()
+    with dump.open("rb") as file:
+        for block in iter(lambda: file.read(1 << 20), b""):
+            checksum.update(block)
+    proof = {"pg_major": 18, "bytes": dump.stat().st_size, "sha256": checksum.hexdigest(), "archive_parsed": True,
+             "archive_payload_decoded": True, "relative_path": str(dump.relative_to(OPS)), "validation_recovered": True}
+    save("backup-proof.json", proof)
+    print(json.dumps({"private_pg18_backup_verified": True, "archive_payload_decoded": True,
+                      "bytes": proof["bytes"], "sha256": proof["sha256"]}))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("preflight", "prepare", "backup"))
+    parser.add_argument("action", choices=("preflight", "prepare", "backup", "verify-existing", "self-test"))
+    parser.add_argument("--attempt")
     args = parser.parse_args()
     assert socket.gethostname() == "SR850" and os.geteuid() == 0
-    {"preflight": preflight, "prepare": prepare, "backup": backup}[args.action]()
+    {"preflight": preflight, "prepare": prepare, "backup": backup, "self-test": self_test,
+     "verify-existing": lambda: verify_existing(args.attempt)}[args.action]()

@@ -1,6 +1,20 @@
 # 开发与验证记录
 
-状态：独立预发布的完整包正向链路、A/B 不同版本、失败升级/重试、真实离线生命周期取消、应用进程中断恢复和卸载/历史下载矩阵已通过。最终回归、物理回收与生产发布保护仍在执行，尚未上线。仅市场安装，不提供个人自定义上传。任务状态见 [tasks.md](tasks.md)；下文按执行顺序保留当时失败和修正，不以历史“待验证”替代最新结果。
+状态：核心代码已提交，前后端已小范围发布，正式 ZIP 安装、Python/Node 依赖、断网执行、真实模型工具、参考文件、鉴权及无头浏览器下载和 @ 验收通过。安装白名单尚未移除，临时验收资源尚未清理；内网中断后停止这两项操作，不能报告全平台发布完成。当前状态见 [release-20261209.md](release-20261209.md)。下文保留历史失败和修正，不将其误读为最新状态。
+
+## 正式发布最新记录（小范围已通过，全平台开放待网络恢复）
+
+- 核心提交 `ef7fa4fbdb337c5f88f4d9d5a4b2d6a516e58ad5`，122 个文件。未提交无关 `config/builtin_agents.yaml.old.261113`。57 个后端/依赖桥接/迁移源文件与独立验收环境逐项 SHA-256（UTF-8 LF）一致，清单见 release-source-manifest.json。
+- Harbor 使用部署账号已有 Docker 认证，未复制密码到沙箱；新 app digest `e3dcf16561821bc840df92f8f5cefbd4261e52d6f6c90a65d9ff388727e9a7b7`、UI `e67e731facac27e3af7da3d069622e55ba659d00af44d55b6fa435c07648a5e4`，均已按不可变 digest 拉取到 SR850。
+- PG18 低资源全量导出完成，6,185,979,207 字节，SHA-256 `b5515871c74b1cf332a4c1daa4c7c66258f55c55bf93cc21bfffc3144ff3e1e7`。先前验证脚本误用了 Path.open(opener=...)，修为 built-in open 并补实际 0600/排他创建回归；对已完成文件重做 TOC 与**全部数据块解码**，退出 0。并非仅检查头部或 TOC。有效备份和原 Job/环境只存服务器 root-only 运维目录，未入 Git；未恢复数据到生产。
+- 正式 invite_only 实际不开放新用户注册，邀请链接仅供已有用户加入。用户提供的账号正常登录成功但非系统管理员，没有提权或改注册策略。改用该普通账号进行正式最小权限验收；双账户隔离已在独立 A/B 环境通过，未伪称正式环境创建了两个账号。
+- app 通过 JobModifyIndex=418902 CAS 注册为 420553；首次启动因新目录 root:root/0700 与入口 gosu 后的实际 UID1000 不匹配而失败，已明确报告。真实 UID1000 bind-mount 探针先退出 1；只将本次新建且为空的私有目录改为 1000:1000，保持 0700，探针转为 0。未递归 chmod/chown 配置目录，不改 image、socket、TLS 或其他服务。修正后同一镜像自然重调度恢复，未执行旧版回滚、Stop/Purge 或强制重调度；预检已改为检查 /proc/1/status，而不是 Config.User/docker exec id。
+- app 最终 allocation `bf14a611-ca1f-bbf9-312b-787ecbcacaee`；UI CAS 419047→420624，allocation `274d8614-3fda-18af-f599-b447d0cb7e3d`。两者 Nomad deployment successful、Consul passing，app HTTP 200、PG138 clean。docreader 最后已知 JobModifyIndex 376101 未变，Consul passing。切换与修复均仅作用于 WeKnora app/UI 和本功能新私有目录。
+- 临时发布明确标注的市场 ZIP `weknora-bundle-release-check-20261209`，没有个人上传，也没有改已有市场条目。安装白名单仅含授权普通账号。正式 headless 正常表单登录、键盘点击“安装到我的账户”取得 202（非 403），观察非 ready→可使用与本人 CSV 预览，退出 0，证据 production-ui-install-ef7fa4fbd/proof.json。安装任务 `198afd66-7078-45ed-a8bd-883820ed7be1`，版本 `f665d74f-17e8-4a23-a8df-43c16599d957`。
+- 正式现有模型实际调用 shell_exec，Python six 1.17.0 / npm ms 2.1.3 在私有目录导入；Python/Node 均 UID1000，参考 CSV/模板读取正确，公网、内网、元数据、代理回环连接失败；生成带新 nonce 的两份新消息产物。真实工具 stdout 标记、exit 0、鉴权 HTTP 文件名/字节/SHA-256 均验证，匿名 401。不是仅 ready 状态或协议模型桩。
+- 正式 headless 再次通过正常密码表单登录，实际点击下载两份新 CSV/TXT，核对文件名、内容与哈希，再从产物进入本次会话，@ 列表出现已安装临时技能。production-ui-downloads-ef7fa4fbd/proof.json 退出 0。未读取用户浏览器 profile 或控制鼠标，未将密码写入代码/日志/凭据文件。
+- 维护后先前有效期未结束的旧 Token 返回 401，验收按正常重新登录继续；未擅自更改认证密钥。源码存在示例 JWT 配置时的按进程随机密钥回退，正式具体环境值仍需网络恢复后做不泄密复核。
+- 浏览器最终 PASS 后所有内网 SSH 同时中断，Nomad 超时，重试 SSH 在认证前关闭。已请求恢复 UniVPN。当前仅验收账户可安装新完整包；临时 ZIP/sidecar、账户内临时技能及临时智能体仍待精确清理，尚未执行 open。最终原服务对照和全平台开放仍不可勾选。
 
 ## 2026-12-09 最终故障矩阵和发布预检
 
