@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 parser = argparse.ArgumentParser()
-parser.add_argument("mode", choices=("install", "downloads"))
+parser.add_argument("mode", choices=("install", "downloads", "history"))
 parser.add_argument("output")
 parser.add_argument("--email", required=True)
 parser.add_argument("--info")

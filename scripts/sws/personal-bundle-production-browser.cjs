@@ -10,7 +10,7 @@ const {chromium} = require('playwright');
   for await (const chunk of process.stdin) chunks.push(chunk);
   const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
   const [mode, output, infoFile] = process.argv.slice(2);
-  assert.ok(['install', 'downloads'].includes(mode));
+  assert.ok(['install', 'downloads', 'history'].includes(mode));
   const base = 'https://knowage.sumfen.com';
   const id = 'weknora-bundle-release-check-20261209';
   const title = '平台安装验收（临时）';
@@ -91,17 +91,25 @@ const {chromium} = require('playwright');
         await row.screenshot({path: path.join(output, artifact.name + '.png')});
         firstRow ??= row;
       }
-      await firstRow.locator('.session-link').click();
-      const editor = page.locator('textarea[name="description"]:visible');
-      await editor.waitFor();
-      await editor.pressSequentially('@weknora-bundle', {delay: 25});
-      const mentions = page.locator('.mention-list');
-      await mentions.waitFor();
-      await mentions.getByText(title, {exact: true}).waitFor();
-      await mentions.screenshot({path: path.join(output, 'installed-skill-mention.png')});
-      await editor.fill('');
-      fs.writeFileSync(path.join(output, 'proof.json'), JSON.stringify({passed: true, downloads: 2, names_contents_hashes: true, skill_mention: true}, null, 2));
-      console.log('production_headless_both_real_downloads_and_installed_skill_mention_passed');
+      if (mode === 'history') {
+        // The temporary skill/agent have been removed. Do not expect their
+        // mention to survive revocation; only historical artifacts remain.
+        fs.writeFileSync(path.join(output, 'proof.json'), JSON.stringify({passed: true, downloads: 2,
+          names_contents_hashes: true, historical_after_uninstall: true}, null, 2));
+        console.log('production_headless_history_downloads_after_uninstall_and_restart_passed');
+      } else {
+        await firstRow.locator('.session-link').click();
+        const editor = page.locator('textarea[name="description"]:visible');
+        await editor.waitFor();
+        await editor.pressSequentially('@weknora-bundle', {delay: 25});
+        const mentions = page.locator('.mention-list');
+        await mentions.waitFor();
+        await mentions.getByText(title, {exact: true}).waitFor();
+        await mentions.screenshot({path: path.join(output, 'installed-skill-mention.png')});
+        await editor.fill('');
+        fs.writeFileSync(path.join(output, 'proof.json'), JSON.stringify({passed: true, downloads: 2, names_contents_hashes: true, skill_mention: true}, null, 2));
+        console.log('production_headless_both_real_downloads_and_installed_skill_mention_passed');
+      }
     }
     assert.equal(errors.length, 0);
   } catch (error) {

@@ -1,8 +1,23 @@
 # 开发与验证记录
 
-状态：核心代码已提交，前后端已小范围发布，正式 ZIP 安装、Python/Node 依赖、断网执行、真实模型工具、参考文件、鉴权及无头浏览器下载和 @ 验收通过。安装白名单尚未移除，临时验收资源尚未清理；内网中断后停止这两项操作，不能报告全平台发布完成。当前状态见 [release-20261209.md](release-20261209.md)。下文保留历史失败和修正，不将其误读为最新状态。
+状态：2026-12-09 已完成全平台能力开放、临时市场包/智能体清理与最终普通账号复核，其他 17 个 Nomad Job 配置版本不变。正式完整包安装、依赖/参考文件/断网运行、真实模型工具、API 和无头浏览器下载/@ 验收通过；卸载和最终重启后的历史下载也已通过。公网根路径的历史代理故障保留，登录路径及新版本资源正常，详见 [发布记录](release-20261209.md)。下文保留历史失败和修正，不将其误读为最新状态。
+
+## 2026-12-09 全平台开放与最终复核
+
+- UniVPN 恢复后重新读取现网：app=420553、UI=420624、docreader=376101，均 Consul passing；主进程 UID1000，私有目录 UID1000/0700，迁移 138 clean。Redis live-run、Asynq active、非终态个人构建和全局构建租约均为 0；原全量备份仍在 6 小时门禁内。
+- 精确卸载本次临时技能，文件/版本权限撤销，聊天 picker 不再出现；仅撤下哈希与备份一致的临时 ZIP/sidecar、删除该账号本次临时智能体。原安装、会话及历史产物保留。production-business-proof 的全部门禁均为 true。
+- `open-plan` 通过；额外逐项比较确认差异只有 `WEKNORA_PERSONAL_SKILL_INSTALL_ACCOUNTS` 从验收账户变为空，未改镜像、网络、资源或其他 Job。CAS 420553→420674，最终 allocation `7adca614-2c1e-0461-366f-a86913733919`，Nomad deployment successful、Consul passing、迁移 138 clean。
+- 16:55:01（北京时间）只读最终检查通过，证据位于服务器 root-only `post-open-health-20261209.json`；可复核脚本 `scripts/sws/personal-bundle-final-check.py`。三项功能开关为 true，安装白名单为空；个人安装行数与开放前相同，未自动授予技能。其他 17 个 Job index 不变，docreader 仍为 376101；平台共享镜像、session 分配和 network=none 不变。
+- 提供的普通账号正常重新登录，管理员接口仍 403，invite_only 未改。两份历史产物在卸载/重启后重新鉴权下载及 SHA-256 校验成功，匿名仍 401。随后独立 headless 再次正常表单登录、真实点击下载并核对文件名/内容/hash，通过 history 模式，退出 0、pageerror=0。证据 `production-ui-history-post-open-20261209/proof.json`，不再错误期待已撤销临时技能仍能 @。
+- 正式环境 JWT 配置确实命中源码拒绝的示例值，运行时按进程随机回退，因此维护重启会使旧 Token 失效。仅通过正常登录刷新验收会话，没有擅自轮换密钥；固定认证密钥属于另行受控配置事项。
+- 公网 `/` 连续两次 502；相同症状已记录于 12 月 8 日提交 c9da05726 的 user-installed-marketplace/validation.md，非本次新增。服务器解析到 120.78.235.152，当前 SR850 Nginx 无对应域名配置；内部相同 Host/转发头的所有路径 200，公网 `/index.html`、`/login-back`、主 JS 均 200，新 HTML 哈希正确。没有修改未知公网代理，未宣称整站首页故障已修复。
+- SN550-10 原 rootful Docker 仍自 2026-11-08 运行，WebODM 六个容器 Up 4 weeks，uavproinst 未操作。Rootless 所属 user@1001.service 仍为 8 CPU / 16 GiB / 4096 Tasks，不以父 slice 无限额误判实际服务限额。
+- 正式复核完成后，按私有 state 中的精确 ID、归属标签、独立 DB/Redis 地址核验五个 canary 容器；确认无构建任务、租约、live-run 或活动队列后，仅停止本次 app/UI/mock/Redis/PG，不删除容器、卷、网络或审计。其余运行容器保持 running，SDK 已停止。停止前探针首次使用默认 psql socket 而失败，未执行任何 stop；按原创建脚本的真实 `/tmp` socket 与 PG18 客户端重验后才停止。
+- canary 停止后再次确认正式 app running、RestartCount=0，最近 10 分钟 panic 和个人构建 error 计数均为 0；内部 health 与公网 login-back 均 HTTP 200。rootful Docker 启动时间、六个 WebODM 容器运行时长保持不变，未触碰 uavproinst。
 
 ## 正式发布最新记录（小范围已通过，全平台开放待网络恢复）
+
+本节为此前阶段快照，已由上节覆盖；保留断网期间的真实状态与故障经过。
 
 - 核心提交 `ef7fa4fbdb337c5f88f4d9d5a4b2d6a516e58ad5`，122 个文件。未提交无关 `config/builtin_agents.yaml.old.261113`。57 个后端/依赖桥接/迁移源文件与独立验收环境逐项 SHA-256（UTF-8 LF）一致，清单见 release-source-manifest.json。
 - Harbor 使用部署账号已有 Docker 认证，未复制密码到沙箱；新 app digest `e3dcf16561821bc840df92f8f5cefbd4261e52d6f6c90a65d9ff388727e9a7b7`、UI `e67e731facac27e3af7da3d069622e55ba659d00af44d55b6fa435c07648a5e4`，均已按不可变 digest 拉取到 SR850。
