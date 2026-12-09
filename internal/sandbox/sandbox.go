@@ -310,6 +310,9 @@ type Config struct {
 	// PlatformManaged opts into the stricter, offline platform execution
 	// envelope. It is server-owned, never a workspace-selected runtime flag.
 	PlatformManaged bool
+	// PersonalSkillRuntime is platform startup configuration, never a named
+	// config field. It changes only NEW managed Docker session containers.
+	PersonalSkillRuntime bool
 	// Type is the preferred sandbox type
 	Type SandboxType
 

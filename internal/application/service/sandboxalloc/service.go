@@ -229,6 +229,9 @@ func (s *Service) configMode(ctx context.Context, tenantID uint64, configID stri
 	if entity == nil || entity.Config == nil {
 		return allocation.ModeSession, nil
 	}
+	if entity.Config.PlatformManaged {
+		return allocation.ModeSession, nil
+	}
 	mode, err := allocation.ParseMode(entity.Config.AllocationMode)
 	if err != nil {
 		return allocation.ModeSession, nil

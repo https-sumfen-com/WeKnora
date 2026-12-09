@@ -92,6 +92,7 @@ type DockerRemoteClient struct {
 // dockerRuntimeSettings is the per-config slice of Config the adapter reads.
 type dockerRuntimeSettings struct {
 	PlatformManaged bool
+	PersonalSkills  bool
 	Image           string
 	CPULimit        float64
 	MemoryBytes     int64
@@ -163,6 +164,7 @@ func dockerSettingsFromConfig(cfg *Config) (dockerRuntimeSettings, error) {
 	}
 	settings := dockerRuntimeSettings{
 		PlatformManaged: cfg.PlatformManaged,
+		PersonalSkills:  cfg.PlatformManaged && cfg.PersonalSkillRuntime,
 		Image:           image,
 		CPULimit:        cfg.DockerCPULimit,
 		MemoryBytes:     cfg.DockerMemoryBytes,
@@ -273,6 +275,11 @@ func (c *DockerRemoteClient) Create(
 	}
 
 	labels := dockerContainerLabels(req.Metadata)
+	entrypoint := dockerSandboxEntrypoint
+	if c.settings.PersonalSkills {
+		labels[personalRuntimeLabel] = "1"
+		entrypoint = []string{"/bin/sh", "-c", "umask 077; mkdir -m 700 /run/weknora-personal && " + dockerSandboxEntrypoint[2]}
+	}
 	labels[dockerIdleTTLLabel] = strconv.Itoa(int(c.effectiveIdleTTL(req.Timeout).Seconds()))
 	created, err := c.api.ContainerCreate(ctx, client.ContainerCreateOptions{
 		Image: image,
@@ -288,7 +295,7 @@ func (c *DockerRemoteClient) Create(
 			// does, and so do most custom images) would take over PID 1. The
 			// activity marker would then never exist and every exec would run
 			// against whatever that entrypoint started instead.
-			Entrypoint: dockerSandboxEntrypoint,
+			Entrypoint: entrypoint,
 			Cmd:        []string{},
 			WorkingDir: SessionWorkspaceRoot,
 			Labels:     labels,
@@ -370,6 +377,9 @@ func (c *DockerRemoteClient) hostConfig(policy RemoteNetworkPolicy) *container.H
 			"/tmp":       "rw,nosuid,nodev,size=64m,mode=1777",
 			"/run":       "rw,nosuid,nodev,noexec,size=16m,mode=1777",
 		}
+		if c.settings.PersonalSkills {
+			hostConfig.Tmpfs[SkillsImageRoot] = "rw,nosuid,nodev,exec,size=768m,uid=0,gid=0,mode=0755"
+		}
 	}
 	return hostConfig
 }
@@ -431,16 +441,25 @@ func (c *DockerRemoteClient) Connect(
 			return nil, err
 		}
 	}
-	c.sweepInBackground(ctx)
-
 	var labels map[string]string
 	if inspected.Container.Config != nil {
 		labels = inspected.Container.Config.Labels
 	}
-	return &dockerSandboxHandle{
+	handle := &dockerSandboxHandle{
 		id:       inspected.Container.ID,
 		metadata: dockerSandboxMetadata(labels),
-	}, nil
+	}
+	// Personal preparation runs trusted exec streams before the first user
+	// shell command. Refresh activity BEFORE triggering idle reclamation;
+	// otherwise reconnecting an idle session can reap its own container
+	// between Connect and RestorePersonalSkill. Legacy adapters are unchanged.
+	if c.settings.PlatformManaged && c.settings.PersonalSkills && personalRuntimeHandle(handle) {
+		if err := c.KeepAlive(ctx, handle, 0); err != nil {
+			return nil, err // Preserve NotFound so lifecycle can rebind safely.
+		}
+	}
+	c.sweepInBackground(ctx)
+	return handle, nil
 }
 
 // ConnectSession already gets the lifecycle state from Connect's container
@@ -705,7 +724,7 @@ func (c *DockerRemoteClient) Exec(
 
 	execOpts := client.ExecCreateOptions{
 		Cmd:          dockerExecCommand(req, timeout),
-		User:         dockerExecUser(req.User),
+		User:         c.execUser(handle, req.User),
 		WorkingDir:   req.WorkDir,
 		Env:          dockerEnvSlice(req.Env),
 		AttachStdin:  req.Stdin != "",

@@ -62,7 +62,28 @@ func (r *PersonalMarketplaceRepository) Delete(ctx context.Context, kind, market
 	return r.db.WithContext(ctx).Where("owner_user_id = ? AND kind = ? AND marketplace_id = ?", owner, kind, marketplaceID).Delete(&types.PersonalMarketplaceInstall{}).Error
 }
 
+func (r *PersonalMarketplaceRepository) GetSkillByID(ctx context.Context, id string) (*types.PersonalMarketplaceInstall, error) {
+	owner := types.PersonalMarketplaceUser(ctx)
+	if owner == "" {
+		return nil, ErrPersonalSkillNotFound
+	}
+	var row types.PersonalMarketplaceInstall
+	err := r.db.WithContext(ctx).Where("owner_user_id = ? AND kind = 'skill' AND id = ?", owner, id).First(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrPersonalSkillNotFound
+	}
+	return &row, err
+}
+
 func (r *tenantSandboxConfigRepository) PersonalSkills(ctx context.Context, tenantID uint64, configID string) ([]*types.TenantSkillEntity, error) {
+	return r.personalSkills(ctx, tenantID, configID, "")
+}
+
+func (r *tenantSandboxConfigRepository) PersonalSkillsForSession(ctx context.Context, tenantID uint64, configID, sessionID string) ([]*types.TenantSkillEntity, error) {
+	return r.personalSkills(ctx, tenantID, configID, sessionID)
+}
+
+func (r *tenantSandboxConfigRepository) personalSkills(ctx context.Context, tenantID uint64, configID, sessionID string) ([]*types.TenantSkillEntity, error) {
 	if types.PersonalMarketplaceUser(ctx) == "" {
 		return nil, nil
 	}
@@ -72,8 +93,35 @@ func (r *tenantSandboxConfigRepository) PersonalSkills(ctx context.Context, tena
 	}
 	result := make([]*types.TenantSkillEntity, 0, len(rows))
 	for _, row := range rows {
+		personalID := ""
+		if r.personalBundles {
+			personalID = row.ID
+		}
+		if row.SkillBundle {
+			if !r.personalBundles || row.ActiveVersionID == "" {
+				continue
+			}
+			// Discovery must not pin all versions in a session. Resolve without
+			// session here; the version-aware source pins only on actual use.
+			version, err := NewPersonalSkillBundleRepository(r.db).Peek(ctx, row.ID, sessionID)
+			if errors.Is(err, ErrPersonalSkillNotFound) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			config, err := r.GetByID(ctx, tenantID, configID)
+			if err != nil {
+				return nil, err
+			}
+			if config == nil || config.Config == nil || !config.Config.PlatformManaged || config.Config.Docker == nil || config.Config.Docker.Image != version.BaseImage {
+				continue
+			}
+			row.Name, row.Description, row.Instructions, row.Version = version.Name, version.Description, version.Instructions, version.Version
+		}
 		result = append(result, &types.TenantSkillEntity{ID: row.ID, TenantID: tenantID, SandboxConfigID: configID,
-			Name: row.Name, Description: row.Description, Instructions: row.Instructions,
+			PersonalInstallID: personalID,
+			Name:              row.Name, Description: row.Description, Instructions: row.Instructions,
 			Version: row.Version, Enabled: true, Builtin: true, Status: types.SkillStatusReady})
 	}
 	return result, nil

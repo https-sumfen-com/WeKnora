@@ -342,6 +342,14 @@ func NewRouter(params RouterParams) *gin.Engine {
 			personal.GET("", h.List)
 			personal.POST("/:kind/:id", h.Install)
 			personal.DELETE("/:kind/:id", h.Uninstall)
+			personal.GET("/:kind/:id/definition", h.InstructionDefinition)
+			tasks := v1.Group("/marketplace/personal-skill-tasks", rbacGuards.Viewer())
+			tasks.GET("/:task_id", h.BundleTask)
+			tasks.POST("/:task_id/cancel", h.CancelBundleTask)
+			tasks.POST("/:task_id/retry", h.RetryBundleTask)
+			versions := v1.Group("/marketplace/personal-skill-versions", rbacGuards.Viewer())
+			versions.GET("/:version_id/files", h.BundleFiles)
+			versions.GET("/:version_id/file", h.BundleFile)
 		}
 
 		// Fail fast if any declared API-key policy points at a route

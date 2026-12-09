@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/Tencent/WeKnora/internal/application/repository"
 
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/sandbox"
@@ -32,6 +33,24 @@ func (s *TenantSkillService) ListUsableSkills(
 		}
 	}
 	return effectiveTenantSkills(ctx, s.configs, s.skills, tenantID, configID)
+}
+
+func (s *TenantSkillService) ListUsableSkillsForSession(ctx context.Context, tenantID uint64, configID, sessionID string) ([]*types.TenantSkillEntity, error) {
+	owner := types.PersonalMarketplaceUser(ctx)
+	currentTenant, ok := types.TenantIDFromContext(ctx)
+	db := repository.GormDB(s.configs)
+	if owner == "" || !ok || currentTenant == 0 || db == nil {
+		return nil, apperrors.NewNotFoundError("会话不存在")
+	}
+	var session types.Session
+	if err := db.WithContext(ctx).Where("id = ? AND user_id = ? AND tenant_id = ?", sessionID, owner, currentTenant).First(&session).Error; err != nil {
+		return nil, apperrors.NewNotFoundError("会话不存在")
+	}
+	if s.host.Desktop {
+		return s.ListUsableSkills(ctx, tenantID, configID), nil
+	}
+	_, rows, _ := skillsForRunWithPolicy(ctx, NewSessionSandboxPinner(db), s.configs, s.skills, tenantID, sessionID, configID)
+	return rows, nil
 }
 
 // ListSkills returns the skills installed onto one sandbox config.

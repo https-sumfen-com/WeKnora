@@ -396,6 +396,7 @@ const marketItems = ref<MarketplaceMCPItem[]>([])
 const installedServices = ref<MCPService[]>([])
 const selectedCategory = ref<string>(ALL_CATEGORY)
 const installingIds = ref<Set<string>>(new Set())
+let accountEpoch = 0
 
 // Config dialog state
 const configDialogVisible = ref(false)
@@ -486,6 +487,8 @@ async function refreshInstalled() {
   }
 }
 watch(() => authStore.currentUserId, () => {
+  accountEpoch += 1
+  installingIds.value = new Set()
   installedServices.value = []
   closeConfigDialog()
   if (authStore.currentUserId) void refreshInstalled()
@@ -562,17 +565,21 @@ async function submitMcpConfigInstall() {
 }
 
 async function doCreateMcp(item: MarketplaceMCPItem, userInputs: Record<string, string>) {
+  const owner = authStore.currentUserId
+  const epoch = accountEpoch
   setInstalling(item.id, true)
   try {
-    await personal.install(item.id, userInputs)
+    const installed = await personal.install(item.id, userInputs)
+    if (!installed || epoch !== accountEpoch || owner !== authStore.currentUserId) return false
     await refreshInstalled()
+    if (epoch !== accountEpoch || owner !== authStore.currentUserId) return false
     MessagePlugin.success(copy.value.installedSuccess)
     return true
-  } catch (err: any) {
-    MessagePlugin.error(err?.message || copy.value.installFailed)
+  } catch (err: unknown) {
+    if (epoch === accountEpoch && owner === authStore.currentUserId) MessagePlugin.error(err instanceof Error ? err.message : copy.value.installFailed)
     return false
   } finally {
-    setInstalling(item.id, false)
+    if (epoch === accountEpoch) setInstalling(item.id, false)
   }
 }
 

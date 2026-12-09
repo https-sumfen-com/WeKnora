@@ -126,14 +126,14 @@ export const useEditorResourcesStore = defineStore('editorResources', () => {
     },
   )
 
-  let skillsRequestScope: { key: string; configId: string; agent?: AgentScope } = { key: '', configId: '' }
+  let skillsRequestScope: { key: string; configId: string; agent?: AgentScope; sessionId?: string } = { key: '', configId: '' }
   const skillsResource = createCachedResource(
     async () => {
       const scope = skillsRequestScope
       // Empty config now inherits the platform default. Let the authenticated
       // backend select it and enforce the shared-agent scope.
       try {
-        const skillsRes = await listSkills(scope.configId, scope.agent)
+        const skillsRes = await listSkills(scope.configId, scope.agent, scope.sessionId)
         return {
           key: scope.key,
           available: skillsRes.skills_available !== false,
@@ -271,14 +271,15 @@ export const useEditorResourcesStore = defineStore('editorResources', () => {
     sandboxConfigId?: string,
     agent?: AgentScope,
     force = false,
+    sessionId?: string,
   ): Promise<void> {
     const configId = sandboxConfigId?.trim() || ''
-    const key = scopeKey(configId, agent)
+    const key = scopeKey(configId, agent) + (sessionId ? `#session:${sessionId}` : '')
     if (key !== skillsRequestScope.key) {
       skillsResource.invalidate()
       force = true
     }
-    skillsRequestScope = { key, configId, agent }
+    skillsRequestScope = { key, configId, agent, sessionId }
     return skillsResource.ensure(force)
   }
 

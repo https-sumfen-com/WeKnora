@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import * as vue from 'vue'
 import * as helpers from './marketplaceHelpers'
+import * as personalHelpers from './personalInstallHelpers'
 import { fixture, flush } from '../../../test-utils/vueFixture'
 
 test('marketplace installation never selects or mutates a shared sandbox', () => {
@@ -36,6 +37,7 @@ test('late installation responses cannot expose account A data after switching t
     exports,
     require: (name: string) => {
       if (name === 'vue') return vue
+      if (name === './personalInstallHelpers') return personalHelpers
       if (name.endsWith('/auth')) return { useAuthStore: () => auth }
       if (name.endsWith('/editorResources')) return { useEditorResourcesStore: () => ({ invalidate() {} }) }
       if (name.endsWith('/personal-marketplace')) return {
@@ -82,6 +84,7 @@ test('the visible skill install action uses the personal API and updates only th
   })
   const personal = f.evaluate(readFileSync(new URL('./usePersonalMarketplace.ts', import.meta.url), 'utf8'), {
     vue, '@/stores/auth': { useAuthStore: () => auth },
+    './personalInstallHelpers': personalHelpers,
     '@/stores/editorResources': { useEditorResourcesStore: () => editor },
     '@/api/personal-marketplace': api,
   })
@@ -91,6 +94,7 @@ test('the visible skill install action uses the personal API and updates only th
     'tdesign-vue-next': { MessagePlugin: { success() {}, error: (message: string) => errors.push(message) } },
     marked: { marked: { parse: (text: string) => text } }, dompurify: { default: { sanitize: (text: string) => text } },
     '@/stores/auth': { useAuthStore: () => auth }, './usePersonalMarketplace': personal,
+    './personalInstallHelpers': personalHelpers,
     './marketplaceApi': { listMarketplaceSkills: async () => [item] }, './marketplaceHelpers': helpers,
   }, { query: '' })
   await flush()
@@ -184,6 +188,12 @@ test('personal installed skills show Chinese marketplace titles, icons, and supp
     marked: { marked: { parse: (text: string) => `<article>${text}</article>` } },
     dompurify: { __esModule: true, default: { sanitize: (html: string) => html }, sanitize: (html: string) => html },
     '@/stores/auth': { useAuthStore: () => auth },
+    '@/api/personal-marketplace': {
+      getPersonalInstruction: async (id: string) => {
+        detailCalls.push(id)
+        return { markdown: '# 作物病虫害智能诊断\n\n完整说明', files: ['SKILL.md'] }
+      },
+    },
     './usePersonalMarketplace': {
       usePersonalMarketplace: () => ({
         rows: vue.ref(installedRows),
@@ -194,10 +204,6 @@ test('personal installed skills show Chinese marketplace titles, icons, and supp
     './marketplaceApi': {
       listMarketplaceSkills: async () => [marketSkill],
       listMarketplaceMCP: async () => [],
-      getMarketplaceSkillDetail: async (id: string) => {
-        detailCalls.push(id)
-        return { id, markdown: '# 作物病虫害智能诊断\n\n完整说明', files: ['SKILL.md', 'manifest.json'] }
-      },
     },
     './marketplaceHelpers': helpers,
     './personalInstallHelpers': installHelpers,
@@ -213,7 +219,7 @@ test('personal installed skills show Chinese marketplace titles, icons, and supp
   await flush()
   assert.equal(vm.previewVisible, true)
   assert.deepEqual(detailCalls, ['crop-disease-diagnosis'])
-  assert.deepEqual(vm.activeDetailFiles, ['SKILL.md', 'manifest.json'])
+  assert.deepEqual(vm.activeDetailFiles, ['SKILL.md'], 'legacy instruction snapshot does not substitute mutable market files')
   assert.match(vm.activeDetailHtml, /完整说明/)
 
   vm.uninstall(row)

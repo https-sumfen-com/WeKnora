@@ -1,2 +1,3 @@
-FROM 172.16.1.122/weknora/weknora-ui@sha256:6603c525201af28b9ec3c97647f7f546815b0739423de772a06929239d810cd5
+ARG UI_BASE=172.16.1.122/weknora/weknora-ui@sha256:602a172c810921c270365a83219998e2e071ed244bcae602dc21cea1696b2fff
+FROM ${UI_BASE}
 COPY dist /usr/share/nginx/html

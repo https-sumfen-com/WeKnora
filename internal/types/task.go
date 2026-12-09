@@ -4,12 +4,13 @@ package types
 // backed by an independent asynq.Server, so concurrency is hard-isolated
 // between pools instead of being only a weighted dequeue preference.
 const (
-	WorkerPoolCore        = "core"
-	WorkerPoolPostProcess = "postprocess"
-	WorkerPoolEnrichment  = "enrichment"
-	WorkerPoolMaintenance = "maintenance"
-	WorkerPoolShared      = "shared"
-	WorkerPoolWiki        = "wiki"
+	WorkerPoolCore           = "core"
+	WorkerPoolPostProcess    = "postprocess"
+	WorkerPoolEnrichment     = "enrichment"
+	WorkerPoolMaintenance    = "maintenance"
+	WorkerPoolShared         = "shared"
+	WorkerPoolWiki           = "wiki"
+	WorkerPoolPersonalSkills = "personal_skills"
 
 	// Upstream defaults are explicit guarantees plus an elastic pool. The
 	// shared pool may consume core and enrichment queues, so idle capacity in
@@ -42,6 +43,7 @@ const (
 	QueueSync           = "sync"
 	QueueMaintenance    = "low"
 	QueueWiki           = "wiki"
+	QueuePersonalSkills = "personal_skills"
 	// QueueMemory carries debounced long-term memory distillation. It sits in
 	// the enrichment pool because it is a background LLM call whose latency
 	// nobody is waiting on.
@@ -85,6 +87,9 @@ var queueDefinitions = []QueueDefinition{
 		TypeKnowledgeListDelete, TypeKnowledgeListReparse, TypeKnowledgeMove,
 	}},
 	{Name: QueueWiki, Pool: WorkerPoolWiki, Weight: 1, TaskTypes: []string{TypeWikiIngest, TypeWikiFinalize}},
+	// Explicitly excluded from shared workers: a package installation must
+	// never consume document parsing, summary or question-generation slots.
+	{Name: QueuePersonalSkills, Pool: WorkerPoolPersonalSkills, Weight: 1, TaskTypes: []string{TypePersonalSkillBuild}},
 }
 
 // QueueDefinitions returns a copy so callers cannot mutate global topology.
@@ -254,8 +259,13 @@ const (
 	TypeWikiFinalize             = "wiki:finalize"              // Wiki KB 级收尾任务（防抖：索引重建/死链清理/交叉链接）
 	TypeTemporaryDocumentProcess = "temporary_document:process" // 会话临时文档解析任务
 	// TypeMemoryExtract 长期记忆抽取任务（会话轮次防抖后异步执行）
-	TypeMemoryExtract = "memory:extract"
+	TypeMemoryExtract      = "memory:extract"
+	TypePersonalSkillBuild = "marketplace:personal_skill_build"
 )
+
+type PersonalSkillBuildPayload struct {
+	TaskID string `json:"task_id"`
+}
 
 // MemoryExtractPayload carries everything the background distillation task
 // needs. Scope (tenant + subject) travels in the payload rather than being

@@ -117,7 +117,7 @@ func (c *DockerRemoteClient) OpenTerminal(
 	terminalID := dockerTerminalToken()
 	execOpts := client.ExecCreateOptions{
 		Cmd:          dockerTerminalShellCmd(),
-		User:         dockerExecUser(opts.User),
+		User:         c.execUser(handle, opts.User),
 		WorkingDir:   terminalCwd(opts),
 		Env:          dockerEnvSlice(dockerTerminalEnvs(opts, terminalID)),
 		TTY:          true,
@@ -153,6 +153,7 @@ func (c *DockerRemoteClient) OpenTerminal(
 	// inspect call at stream end.
 	inspectCtx := context.WithoutCancel(ctx)
 	session := &dockerTerminalSession{
+		killUser:    c.execUser(handle, ""),
 		api:         c.api,
 		containerID: id,
 		execID:      created.ID,
@@ -201,7 +202,8 @@ func (c *DockerRemoteClient) OpenTerminal(
 // dockerTerminalSession bridges one hijacked TTY exec stream to the neutral
 // RemoteTerminalSession contract.
 type dockerTerminalSession struct {
-	api dockerEngineAPI
+	api      dockerEngineAPI
+	killUser string
 	// containerID is where the terminate exec is created; the shell lives in
 	// this container and the kill has to run there too.
 	containerID string
@@ -352,7 +354,7 @@ func (s *dockerTerminalSession) terminate() {
 		defer cancel()
 		created, err := s.api.ExecCreate(ctx, s.containerID, client.ExecCreateOptions{
 			Cmd:  dockerTerminalKillCmd(s.terminalID),
-			User: dockerExecUser(""),
+			User: dockerExecUser(s.killUser),
 		})
 		if err != nil {
 			logger.Warnf(ctx, "[sandbox-terminal] docker terminate exec create failed container=%s exec=%s: %v",
