@@ -21,6 +21,7 @@ export interface MarketplaceMCPInputField {
   label: string
   placeholder?: string
   default_value?: string
+  auto_source?: string
   secret?: boolean
   required?: boolean
 }

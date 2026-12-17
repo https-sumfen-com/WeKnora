@@ -260,18 +260,29 @@ func (h *PersonalMarketplaceHandler) prepareConnector(row *types.PersonalMarketp
 	if item.TransportType != "http-streamable" && item.TransportType != "sse" {
 		return nil, fmt.Errorf("当前平台不支持 stdio 连接器；不会在应用主机运行启动命令")
 	}
+	effectiveInputs := make(map[string]string, len(inputs))
+	for key, val := range inputs {
+		effectiveInputs[key] = val
+	}
 	allowed := make(map[string]bool)
+	autoNonSecretHeaders := make(map[string]bool)
 	secret := false
 	for _, field := range item.RequiredInputs {
 		allowed[field.Key] = true
-		if field.Required && strings.TrimSpace(inputs[field.Key]) == "" {
+		if field.AutoSource == "weknora_user.id" && strings.TrimSpace(effectiveInputs[field.Key]) == "" {
+			effectiveInputs[field.Key] = row.OwnerUserID
+		}
+		if field.AutoSource != "" && !field.Secret && strings.HasPrefix(field.Key, "headers.") {
+			autoNonSecretHeaders[strings.TrimPrefix(field.Key, "headers.")] = true
+		}
+		if field.Required && strings.TrimSpace(effectiveInputs[field.Key]) == "" {
 			return nil, fmt.Errorf("请填写必填项：%s", field.Label)
 		}
-		if field.Secret && inputs[field.Key] != "" {
+		if field.Secret && effectiveInputs[field.Key] != "" {
 			secret = true
 		}
 	}
-	for key := range inputs {
+	for key := range effectiveInputs {
 		if !allowed[key] {
 			return nil, fmt.Errorf("不支持的连接器参数")
 		}
@@ -286,7 +297,7 @@ func (h *PersonalMarketplaceHandler) prepareConnector(row *types.PersonalMarketp
 	data, _ := json.Marshal(payload)
 	templateDigest := sha256.Sum256(data)
 	_ = json.Unmarshal(data, &payload)
-	for key, value := range inputs {
+	for key, value := range effectiveInputs {
 		if strings.TrimSpace(value) == "" {
 			continue
 		}
@@ -328,7 +339,14 @@ func (h *PersonalMarketplaceHandler) prepareConnector(row *types.PersonalMarketp
 	if svc.URL == nil || strings.TrimSpace(*svc.URL) == "" {
 		return nil, fmt.Errorf("连接器地址不能为空")
 	}
-	if len(svc.Headers) > 0 || (svc.AuthConfig != nil && (svc.AuthConfig.APIKey != "" || svc.AuthConfig.Token != "" || svc.AuthConfig.ClientSecret != "" || len(svc.AuthConfig.CustomHeaders) > 0)) {
+	hasSensitiveHeaders := false
+	for headerKey := range svc.Headers {
+		if !autoNonSecretHeaders[headerKey] {
+			hasSensitiveHeaders = true
+			break
+		}
+	}
+	if hasSensitiveHeaders || (svc.AuthConfig != nil && (svc.AuthConfig.APIKey != "" || svc.AuthConfig.Token != "" || svc.AuthConfig.ClientSecret != "" || len(svc.AuthConfig.CustomHeaders) > 0)) {
 		if utils.GetAESKey() == nil {
 			return nil, fmt.Errorf("平台未配置凭据加密，拒绝明文保存个人凭据")
 		}
