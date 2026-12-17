@@ -148,3 +148,45 @@ func TestPersonalMarketplaceConnectorInstallIsPrivateAndAtomic(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.Code)
 	require.ErrorIs(t, db.First(&types.MCPService{}, "id = ?", view.Data.MCPServiceID).Error, gorm.ErrRecordNotFound)
 }
+
+func TestPersonalMarketplaceAgriResearchToolboxOneClickInstall(t *testing.T) {
+	h, db := personalMarketplaceTestHandler(t)
+	utils.SetSSRFWhitelistFromRaw("api.sumfen.com")
+	t.Cleanup(utils.ResetSSRFWhitelistForTest)
+	// Non-secret auto_source identity header must succeed even without SYSTEM_AES_KEY.
+	t.Setenv("SYSTEM_AES_KEY", "")
+
+	// 1. Companion Skill installs cleanly in one click
+	skillResp := personalMarketplaceRequest(h, "2748", http.MethodPost, "/personal/skill/agri-research-toolbox", `{}`)
+	require.Equal(t, http.StatusCreated, skillResp.Code, skillResp.Body.String())
+
+	// 2. MCP connector installs in one click using cached weknora_user.id passed in headers.X-Company-User-Id
+	mcpResp := personalMarketplaceRequest(
+		h, "2748", http.MethodPost, "/personal/mcp/agri-research-toolbox",
+		`{"inputs":{"headers.X-Company-User-Id":"2748"}}`,
+	)
+	require.Equal(t, http.StatusCreated, mcpResp.Code, mcpResp.Body.String())
+	var view struct {
+		Data types.PersonalMarketplaceInstall `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(mcpResp.Body.Bytes(), &view))
+	var svc types.MCPService
+	require.NoError(t, db.First(&svc, "id = ?", view.Data.MCPServiceID).Error)
+	require.NotNil(t, svc.URL)
+	require.Equal(t, "https://api.sumfen.com/mlgrowth/mcp/", *svc.URL)
+	require.Equal(t, types.MCPTransportHTTPStreamable, svc.TransportType)
+	require.Equal(t, "2748", svc.Headers["X-Company-User-Id"])
+	require.NotNil(t, svc.AdvancedConfig)
+	require.Equal(t, 180, svc.AdvancedConfig.Timeout)
+
+	// 3. Direct API call omitting inputs falls back to authenticated OwnerUserID cleanly
+	fallbackResp := personalMarketplaceRequest(h, "user-fallback-99", http.MethodPost, "/personal/mcp/agri-research-toolbox", `{}`)
+	require.Equal(t, http.StatusCreated, fallbackResp.Code, fallbackResp.Body.String())
+	var fallbackView struct {
+		Data types.PersonalMarketplaceInstall `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(fallbackResp.Body.Bytes(), &fallbackView))
+	var fallbackSvc types.MCPService
+	require.NoError(t, db.First(&fallbackSvc, "id = ?", fallbackView.Data.MCPServiceID).Error)
+	require.Equal(t, "user-fallback-99", fallbackSvc.Headers["X-Company-User-Id"])
+}

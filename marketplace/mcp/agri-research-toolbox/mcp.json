@@ -1,0 +1,32 @@
+{
+  "id": "agri-research-toolbox",
+  "title": "农业科研工具箱 MCP",
+  "name": "agri-research-toolbox",
+  "description": "连接线上农业科研云工具箱（100 个纯农学统计、论文级 300 DPI 绘图、农业气象、水肥灌溉、设施温室与遥感空间计算工具），支持异步队列排队、实时进度通知与按个人账号隔离的分析记录留存。",
+  "usage_instructions": "需要执行严谨农学统计检验（方差分析、裂区、非参数、通径、Meta、RDA）、论文级 300 DPI 绘图、有效积温 GDD / FAO-56 ET0、测土配方施肥、温室 VPD 或田块空间插值时调用。大数据集优先使用 submit_agri_tool_job + get_agri_tool_job(wait_seconds=60) 异步等待结果。",
+  "category": "农业科研",
+  "tags": [
+    "100农学工具",
+    "300DPI绘图",
+    "异步队列"
+  ],
+  "featured": true,
+  "author": "三分科技 / AgriLab",
+  "icon": "icon.svg",
+  "order": 1,
+  "transport_type": "http-streamable",
+  "url": "https://api.sumfen.com/mlgrowth/mcp/",
+  "advanced_config": {
+    "timeout": 180,
+    "retry_count": 2,
+    "retry_delay": 1
+  },
+  "required_inputs": [
+    {
+      "key": "headers.X-Company-User-Id",
+      "label": "用户标识 (X-Company-User-Id)",
+      "auto_source": "weknora_user.id",
+      "required": true
+    }
+  ]
+}

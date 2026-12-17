@@ -71,6 +71,7 @@ type MarketplaceMCPInputField struct {
 	Label        string `json:"label"`
 	Placeholder  string `json:"placeholder,omitempty"`
 	DefaultValue string `json:"default_value,omitempty"`
+	AutoSource   string `json:"auto_source,omitempty"`
 	Secret       bool   `json:"secret,omitempty"`
 	Required     bool   `json:"required,omitempty"`
 }

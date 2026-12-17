@@ -1,0 +1,16 @@
+{
+  "title": "农业科研工具箱",
+  "name": "agri-research-toolbox",
+  "description": "协同 agri-research-toolbox MCP 调用 100 个离线确定性纯农学科研工具（田间试验统计、多指标评价寻优、论文级 300 DPI 绘图、作物生理、农业气象、土壤水盐、节水灌溉水肥、设施温室、遥感空间与植保碳足迹），支持异步排队与实时进度。",
+  "category": "农业科研",
+  "tags": [
+    "100农学工具",
+    "田间统计绘图",
+    "异步分析队列"
+  ],
+  "featured": true,
+  "version": "1.1.0",
+  "author": "三分科技 / AgriLab",
+  "icon": "icon.svg",
+  "order": 1
+}
