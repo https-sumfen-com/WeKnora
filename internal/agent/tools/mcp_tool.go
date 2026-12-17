@@ -426,13 +426,18 @@ func (t *MCPTool) Execute(ctx context.Context, args json.RawMessage) (*types.Too
 		return &types.ToolResult{Success: false, Error: output, Data: data}, nil
 	}
 
-	logger.GetLogger(ctx).Infof("MCP tool executed successfully: %s (images: %d)", t.mcpTool.Name, len(images))
+	remoteArtifacts := extractMCPRemoteArtifacts(t.service, result)
+	logger.GetLogger(ctx).Infof(
+		"MCP tool executed successfully: %s (images: %d, remote_artifacts: %d)",
+		t.mcpTool.Name, len(images), len(remoteArtifacts),
+	)
 
 	return &types.ToolResult{
-		Success: true,
-		Output:  output,
-		Data:    data,
-		Images:  images,
+		Success:         true,
+		Output:          output,
+		Data:            data,
+		Images:          images,
+		RemoteArtifacts: remoteArtifacts,
 	}, nil
 }
 

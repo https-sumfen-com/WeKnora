@@ -396,8 +396,12 @@ type ToolResult struct {
 	// uses the final answer's persistent resource references instead.
 	// A non-nil empty slice means output inspection found no eligible changes;
 	// nil means no output inspection result is available.
-	OutputFiles []string               `json:"-"`
-	Success     bool                   `json:"success"`          // Whether the tool executed successfully
+	OutputFiles []string `json:"-"`
+	// RemoteArtifacts holds same-origin deliverable URLs returned by an MCP tool
+	// (via `resource_link` or `downloads`) so the turn completion path can archive
+	// them into message artifacts. Live only; never persisted to agent_steps.
+	RemoteArtifacts []RemoteArtifactCandidate `json:"-"`
+	Success         bool                      `json:"success"`          // Whether the tool executed successfully
 	Output      string                 `json:"output"`           // Human-readable output
 	Data        map[string]interface{} `json:"data,omitempty"`   // Structured data for programmatic use
 	Error       string                 `json:"error,omitempty"`  // Error message if execution failed
@@ -413,6 +417,14 @@ type ToolResult struct {
 	// Suspend, when set, means the call did not run: it is waiting on a user
 	// prompt and the run must end so it can be resumed later. Live only.
 	Suspend *PromptSuspension `json:"-"`
+}
+
+// RemoteArtifactCandidate names a same-origin file URL produced by a remote MCP
+// tool that WeKnora may download and persist into session message artifacts.
+type RemoteArtifactCandidate struct {
+	URL           string `json:"-"`
+	AllowedOrigin string `json:"-"` // Canonical scheme://host[:port] of the producing MCP service
+	FileName      string `json:"-"` // Clean file basename (e.g. "pca_agri_biplot.png")
 }
 
 // Image description detail levels requested by a file read.

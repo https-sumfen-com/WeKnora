@@ -67,6 +67,7 @@ type AgentStreamHandler struct {
 	// State tracking
 	toolApprovals   []types.ToolApprovalRecord
 	knowledgeRefs   []*types.SearchResult
+	remoteArtifacts []types.RemoteArtifactCandidate
 	finalAnswer     string
 	answerSegments  []*answerSegment     // Per-answer-event-ID accumulation, so superseded preambles can be dropped
 	eventStartTimes map[string]time.Time // Track start time for duration calculation
@@ -324,6 +325,11 @@ func (h *AgentStreamHandler) handleToolResult(ctx context.Context, evt event.Eve
 	} else if data.Duration > 0 {
 		// Fallback to provided duration if start time not tracked
 		durationMs = data.Duration
+	}
+	if data.Success {
+		if cands, ok := data.RemoteArtifacts.([]types.RemoteArtifactCandidate); ok && len(cands) > 0 {
+			h.appendRemoteArtifactsLocked(cands)
+		}
 	}
 	h.mu.Unlock()
 
@@ -979,6 +985,18 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 				}
 			}
 
+			if len(h.remoteArtifacts) > 0 {
+				remoteArchived := h.artifactCollector.CollectRemoteWithNotify(
+					collectCtx,
+					h.sessionID,
+					h.assistantMessageID,
+					h.tenantID,
+					h.remoteArtifacts,
+					h.emitArtifactsPending,
+				)
+				artifacts = mergeArtifactLists(artifacts, remoteArchived)
+			}
+
 			// Resolve the files the answer names against this turn's artifacts
 			// AND the ones already recorded for the session.
 			//
@@ -1142,6 +1160,28 @@ func (h *AgentStreamHandler) Suspension() *types.PromptSuspension {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.suspension
+}
+
+// appendRemoteArtifactsLocked records same-origin MCP artifact candidates
+// discovered during this turn, de-duplicated by URL. Callers must hold h.mu.
+func (h *AgentStreamHandler) appendRemoteArtifactsLocked(candidates []types.RemoteArtifactCandidate) {
+	if len(candidates) == 0 {
+		return
+	}
+	seen := make(map[string]struct{}, len(h.remoteArtifacts)+len(candidates))
+	for _, existing := range h.remoteArtifacts {
+		seen[existing.URL] = struct{}{}
+	}
+	for _, cand := range candidates {
+		if cand.URL == "" {
+			continue
+		}
+		if _, exists := seen[cand.URL]; exists {
+			continue
+		}
+		seen[cand.URL] = struct{}{}
+		h.remoteArtifacts = append(h.remoteArtifacts, cand)
+	}
 }
 
 // emitArtifactsPending tells the live UI that sandbox files exist and are

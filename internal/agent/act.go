@@ -417,8 +417,9 @@ func (e *AgentEngine) emitToolOutcome(
 			Error:      result.Error,
 			Success:    result.Success,
 			Duration:   toolCall.Duration,
-			Iteration:  iteration,
-			Data:       agenttools.SanitizeToolDataForClient(toolCall.Name, result.Data),
+			Iteration:       iteration,
+			Data:            agenttools.SanitizeToolDataForClient(toolCall.Name, result.Data),
+			RemoteArtifacts: result.RemoteArtifacts,
 		},
 	})
 
