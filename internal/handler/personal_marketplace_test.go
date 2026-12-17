@@ -35,6 +35,12 @@ func personalMarketplaceRequest(h *PersonalMarketplaceHandler, owner, method, pa
 	r.GET("/personal", h.List)
 	r.POST("/personal/:kind/:id", h.Install)
 	r.DELETE("/personal/:kind/:id", h.Uninstall)
+	r.GET("/personal/:kind/:id/definition", h.InstructionDefinition)
+	r.GET("/tasks/:task_id", h.BundleTask)
+	r.POST("/tasks/:task_id/cancel", h.CancelBundleTask)
+	r.POST("/tasks/:task_id/retry", h.RetryBundleTask)
+	r.GET("/versions/:version_id/files", h.BundleFiles)
+	r.GET("/versions/:version_id/file", h.BundleFile)
 	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(7))
 	if owner != "" {
 		ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalWebUser, ID: owner})
@@ -76,6 +82,26 @@ func TestPersonalMarketplaceRejectsUntrustedIdentityAndConfiguration(t *testing.
 	require.Equal(t, http.StatusBadRequest, response.Code)
 	response = personalMarketplaceRequest(h, "a", http.MethodPost, "/personal/skill/crop-calendar-planner", `{} {"owner_user_id":"b"}`)
 	require.Equal(t, http.StatusBadRequest, response.Code)
+}
+
+func TestPersonalMarketplaceRejectsCustomSourcesEvenWhenAlreadyInstalled(t *testing.T) {
+	h, _ := personalMarketplaceTestHandler(t)
+	path := "/personal/skill/crop-calendar-planner"
+	response := personalMarketplaceRequest(h, "a", http.MethodPost, path, `{}`)
+	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+	for _, body := range []string{
+		`{"bundle_url":"https://untrusted.example/skill.zip"}`,
+		`{"archive_base64":"user-provided"}`,
+		`{"owner_user_id":"b"}`,
+		`{"sandbox_config_ids":["shared"]}`,
+		`{"inputs":{"bundle_url":"https://untrusted.example/skill.zip"}}`,
+		`{} {"archive_base64":"user-provided"}`,
+	} {
+		response = personalMarketplaceRequest(h, "a", http.MethodPost, path, body)
+		require.Equal(t, http.StatusBadRequest, response.Code, body)
+	}
+	response = personalMarketplaceRequest(h, "a", http.MethodPost, path, `{}`)
+	require.Equal(t, http.StatusOK, response.Code, "valid repeated installs remain idempotent")
 }
 
 func TestPersonalMarketplaceRejectsUnsupportedOrUnsafeConnectorsWithoutPartialWrites(t *testing.T) {
@@ -147,4 +173,46 @@ func TestPersonalMarketplaceConnectorInstallIsPrivateAndAtomic(t *testing.T) {
 	response = personalMarketplaceRequest(h, "a", http.MethodDelete, path, "")
 	require.Equal(t, http.StatusOK, response.Code)
 	require.ErrorIs(t, db.First(&types.MCPService{}, "id = ?", view.Data.MCPServiceID).Error, gorm.ErrRecordNotFound)
+}
+
+func TestPersonalMarketplaceAgriResearchToolboxOneClickInstall(t *testing.T) {
+	h, db := personalMarketplaceTestHandler(t)
+	utils.SetSSRFWhitelistFromRaw("api.sumfen.com")
+	t.Cleanup(utils.ResetSSRFWhitelistForTest)
+	// Non-secret auto_source identity header must succeed even without SYSTEM_AES_KEY.
+	t.Setenv("SYSTEM_AES_KEY", "")
+
+	// 1. Companion Skill installs cleanly in one click
+	skillResp := personalMarketplaceRequest(h, "2748", http.MethodPost, "/personal/skill/agri-research-toolbox", `{}`)
+	require.Equal(t, http.StatusCreated, skillResp.Code, skillResp.Body.String())
+
+	// 2. MCP connector installs in one click using cached weknora_user.id passed in headers.X-Company-User-Id
+	mcpResp := personalMarketplaceRequest(
+		h, "2748", http.MethodPost, "/personal/mcp/agri-research-toolbox",
+		`{"inputs":{"headers.X-Company-User-Id":"2748"}}`,
+	)
+	require.Equal(t, http.StatusCreated, mcpResp.Code, mcpResp.Body.String())
+	var view struct {
+		Data types.PersonalMarketplaceInstall `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(mcpResp.Body.Bytes(), &view))
+	var svc types.MCPService
+	require.NoError(t, db.First(&svc, "id = ?", view.Data.MCPServiceID).Error)
+	require.NotNil(t, svc.URL)
+	require.Equal(t, "https://api.sumfen.com/mlgrowth/mcp/", *svc.URL)
+	require.Equal(t, types.MCPTransportHTTPStreamable, svc.TransportType)
+	require.Equal(t, "2748", svc.Headers["X-Company-User-Id"])
+	require.NotNil(t, svc.AdvancedConfig)
+	require.Equal(t, 180, svc.AdvancedConfig.Timeout)
+
+	// 3. Direct API call omitting inputs falls back to authenticated OwnerUserID cleanly
+	fallbackResp := personalMarketplaceRequest(h, "user-fallback-99", http.MethodPost, "/personal/mcp/agri-research-toolbox", `{}`)
+	require.Equal(t, http.StatusCreated, fallbackResp.Code, fallbackResp.Body.String())
+	var fallbackView struct {
+		Data types.PersonalMarketplaceInstall `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(fallbackResp.Body.Bytes(), &fallbackView))
+	var fallbackSvc types.MCPService
+	require.NoError(t, db.First(&fallbackSvc, "id = ?", fallbackView.Data.MCPServiceID).Error)
+	require.Equal(t, "user-fallback-99", fallbackSvc.Headers["X-Company-User-Id"])
 }

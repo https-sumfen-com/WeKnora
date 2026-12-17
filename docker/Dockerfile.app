@@ -100,6 +100,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
         make build-prod; \
     fi
 RUN --mount=type=cache,target=/go/pkg/mod cp -r /go/pkg/mod/github.com/yanyiwu/ /app/yanyiwu/
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -o /app/skill-proxy ./cmd/skill-proxy
 
 # Final stage
 FROM debian:12.12-slim
@@ -157,6 +159,7 @@ COPY --from=builder /app/migrations ./migrations
 COPY --from=builder /app/dataset/samples ./dataset/samples
 COPY --from=builder /root/.duckdb /home/appuser/.duckdb
 COPY --from=builder /app/WeKnora .
+COPY --from=builder /app/skill-proxy ./bin/skill-proxy
 COPY --from=builder /license-bundle/ ./
 
 # Copy and make entrypoint script executable

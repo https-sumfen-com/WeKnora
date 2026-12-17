@@ -1,6 +1,6 @@
 import type { SkillCatalogItem } from '@/api/skill'
 import type { MCPService } from '@/api/mcp-service'
-import type { MarketplaceMCPItem, MarketplaceSkillItem } from './marketplaceApi'
+import type { MarketplaceMCPInputField, MarketplaceMCPItem, MarketplaceSkillItem } from './marketplaceApi'
 
 export const ALL_CATEGORY = '__all__'
 
@@ -155,4 +155,47 @@ export function buildMcpCreatePayload(
   }
 
   return payload as Partial<MCPService>
+}
+
+/**
+ * 从浏览器缓存 `weknora_user` 读取当前用户 `id`（若不可用则回退到 authStore.currentUserId）。
+ */
+export function readCachedWeknoraUserId(fallbackUserId?: string): string {
+  if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis && globalThis.localStorage) {
+    try {
+      const raw = globalThis.localStorage.getItem('weknora_user')
+      if (raw) {
+        const parsed = JSON.parse(raw)
+        const id = parsed?.id ?? parsed?.user?.id
+        if (id !== undefined && id !== null && String(id).trim()) {
+          return String(id).trim()
+        }
+      }
+    } catch {
+      // Ignore malformed cached user payload and fall back to store ID
+    }
+  }
+  return String(fallbackUserId || '').trim()
+}
+
+/** 仅返回需要用户在弹窗中手动填写的参数（排除声明了 auto_source 的自动注入项）。 */
+export function getManualMcpInputs(item: Pick<MarketplaceMCPItem, 'required_inputs'>): MarketplaceMCPInputField[] {
+  return (item.required_inputs || []).filter((field) => !field.auto_source)
+}
+
+/** 解析市场 MCP 模板中声明了 `auto_source` 的自动注入参数（如 `weknora_user.id` -> `headers.X-Company-User-Id`）。 */
+export function resolveAutoMcpInputs(
+  item: Pick<MarketplaceMCPItem, 'required_inputs'>,
+  fallbackUserId?: string,
+): Record<string, string> {
+  const resolved: Record<string, string> = {}
+  for (const field of item.required_inputs || []) {
+    if (field.auto_source === 'weknora_user.id') {
+      const userId = readCachedWeknoraUserId(fallbackUserId)
+      if (userId) {
+        resolved[field.key] = userId
+      }
+    }
+  }
+  return resolved
 }

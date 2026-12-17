@@ -1,7 +1,7 @@
 package service
 
 import (
-	"path/filepath"
+	"context"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/agent/tools"
@@ -69,15 +69,31 @@ func TestAgentRequiresRerankModel(t *testing.T) {
 	}
 }
 
-// The assistant searches knowledge bases but cannot be given a rerank model,
-// so it must take the workspace's instead of failing every run.
+// An unconfigured assistant must take the workspace's reranker. Deployment
+// YAML may explicitly bind a platform model, so it is not this unit's fixture.
 func TestWeKnoraAssistantTakesWorkspaceRerankModel(t *testing.T) {
-	require.NoError(t, types.LoadBuiltinAgentsConfig(filepath.Join("..", "..", "..", "config")))
-	agent := types.GetBuiltinAgent(types.BuiltinWeKnoraAssistantID, 1)
+	restore := types.OverrideBuiltinAgentEntriesForTest(map[string]*types.BuiltinAgentEntry{
+		types.BuiltinWeKnoraAssistantID: {ID: types.BuiltinWeKnoraAssistantID, IsBuiltin: true,
+			Config: types.CustomAgentConfig{KBSelectionMode: "all", AllowedTools: []string{tools.ToolSearchKnowledge}}},
+	})
+	t.Cleanup(restore)
+	agent := types.GetBuiltinAgentWithContext(context.Background(), types.BuiltinWeKnoraAssistantID, 1)
 	require.NotNil(t, agent)
 	assert.True(t, agentRequiresRerankModel(agent))
 	assert.Empty(t, agent.Config.RerankModelID)
 	assert.True(t, types.UsesWorkspaceModelFallback(agent))
+}
+
+func TestWeKnoraAssistantPreservesExplicitlyConfiguredRerankModel(t *testing.T) {
+	restore := types.OverrideBuiltinAgentEntriesForTest(map[string]*types.BuiltinAgentEntry{
+		types.BuiltinWeKnoraAssistantID: {ID: types.BuiltinWeKnoraAssistantID, IsBuiltin: true,
+			Config: types.CustomAgentConfig{RerankModelID: "configured-platform-reranker", KBSelectionMode: "all", AllowedTools: []string{tools.ToolSearchKnowledge}}},
+	})
+	t.Cleanup(restore)
+	agent := types.GetBuiltinAgentWithContext(context.Background(), types.BuiltinWeKnoraAssistantID, 1)
+	require.NotNil(t, agent)
+	assert.True(t, agentRequiresRerankModel(agent))
+	assert.Equal(t, "configured-platform-reranker", agent.Config.RerankModelID)
 }
 
 func TestPickWorkspaceRerankModelID(t *testing.T) {

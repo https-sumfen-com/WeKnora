@@ -140,7 +140,12 @@ type agentService struct {
 	shellJobs shellJobSource
 
 	// secretHandles backs browser_fill_secret; nil without Redis.
-	secretHandles tools.SecretHandles
+	secretHandles  tools.SecretHandles
+	personalSkills *PersonalSkillRuntime
+}
+
+func (s *agentService) WithPersonalSkillRuntime(runtime *PersonalSkillRuntime) {
+	s.personalSkills = runtime
 }
 
 // shellJobSource is the part of *ShellJobService the agent asks about
@@ -914,7 +919,9 @@ func (s *agentService) initializeSkillsManager(
 	if s.hostDesktop && s.hostSkillsRoot != "" {
 		skillsManager.WithSkillsRoot(s.hostSkillsRoot)
 	}
-	if source := s.tenantSkillSource(ctx, config); source != nil {
+	if config.PersonalMarketplaceOnly && s.personalSkills != nil {
+		skillsManager.WithTenantSource(s.personalSkills.Source(ctx, sessionID, sandboxMgr, config.TenantSkills))
+	} else if source := s.tenantSkillSource(ctx, config); source != nil {
 		skillsManager.WithTenantSource(source)
 	}
 

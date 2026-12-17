@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import * as vue from 'vue'
 import * as helpers from './marketplaceHelpers'
+import * as personalHelpers from './personalInstallHelpers'
 import { fixture, flush } from '../../../test-utils/vueFixture'
 
 test('marketplace installation never selects or mutates a shared sandbox', () => {
@@ -36,6 +37,7 @@ test('late installation responses cannot expose account A data after switching t
     exports,
     require: (name: string) => {
       if (name === 'vue') return vue
+      if (name === './personalInstallHelpers') return personalHelpers
       if (name.endsWith('/auth')) return { useAuthStore: () => auth }
       if (name.endsWith('/editorResources')) return { useEditorResourcesStore: () => ({ invalidate() {} }) }
       if (name.endsWith('/personal-marketplace')) return {
@@ -82,6 +84,7 @@ test('the visible skill install action uses the personal API and updates only th
   })
   const personal = f.evaluate(readFileSync(new URL('./usePersonalMarketplace.ts', import.meta.url), 'utf8'), {
     vue, '@/stores/auth': { useAuthStore: () => auth },
+    './personalInstallHelpers': personalHelpers,
     '@/stores/editorResources': { useEditorResourcesStore: () => editor },
     '@/api/personal-marketplace': api,
   })
@@ -91,6 +94,7 @@ test('the visible skill install action uses the personal API and updates only th
     'tdesign-vue-next': { MessagePlugin: { success() {}, error: (message: string) => errors.push(message) } },
     marked: { marked: { parse: (text: string) => text } }, dompurify: { default: { sanitize: (text: string) => text } },
     '@/stores/auth': { useAuthStore: () => auth }, './usePersonalMarketplace': personal,
+    './personalInstallHelpers': personalHelpers,
     './marketplaceApi': { listMarketplaceSkills: async () => [item] }, './marketplaceHelpers': helpers,
   }, { query: '' })
   await flush()
@@ -184,6 +188,12 @@ test('personal installed skills show Chinese marketplace titles, icons, and supp
     marked: { marked: { parse: (text: string) => `<article>${text}</article>` } },
     dompurify: { __esModule: true, default: { sanitize: (html: string) => html }, sanitize: (html: string) => html },
     '@/stores/auth': { useAuthStore: () => auth },
+    '@/api/personal-marketplace': {
+      getPersonalInstruction: async (id: string) => {
+        detailCalls.push(id)
+        return { markdown: '# 作物病虫害智能诊断\n\n完整说明', files: ['SKILL.md'] }
+      },
+    },
     './usePersonalMarketplace': {
       usePersonalMarketplace: () => ({
         rows: vue.ref(installedRows),
@@ -194,10 +204,6 @@ test('personal installed skills show Chinese marketplace titles, icons, and supp
     './marketplaceApi': {
       listMarketplaceSkills: async () => [marketSkill],
       listMarketplaceMCP: async () => [],
-      getMarketplaceSkillDetail: async (id: string) => {
-        detailCalls.push(id)
-        return { id, markdown: '# 作物病虫害智能诊断\n\n完整说明', files: ['SKILL.md', 'manifest.json'] }
-      },
     },
     './marketplaceHelpers': helpers,
     './personalInstallHelpers': installHelpers,
@@ -213,7 +219,7 @@ test('personal installed skills show Chinese marketplace titles, icons, and supp
   await flush()
   assert.equal(vm.previewVisible, true)
   assert.deepEqual(detailCalls, ['crop-disease-diagnosis'])
-  assert.deepEqual(vm.activeDetailFiles, ['SKILL.md', 'manifest.json'])
+  assert.deepEqual(vm.activeDetailFiles, ['SKILL.md'], 'legacy instruction snapshot does not substitute mutable market files')
   assert.match(vm.activeDetailHtml, /完整说明/)
 
   vm.uninstall(row)
@@ -225,4 +231,85 @@ test('personal installed skills show Chinese marketplace titles, icons, and supp
   await flush()
   assert.equal(vm.previewVisible, false)
   assert.equal(vm.activeRow, null)
+})
+
+test('MCP connector with auto_source weknora_user.id installs in one click and injects X-Company-User-Id from cached weknora_user', async t => {
+  const f = fixture(t)
+  const auth = vue.reactive({ currentUserId: 'fallback-id', hasRole: () => false })
+  const posted: Array<{ path: string; body: any }> = []
+  const errors: string[] = []
+  const prevStorage = (globalThis as any).localStorage
+  ;(globalThis as any).localStorage = {
+    getItem: (key: string) =>
+      key === 'weknora_user' ? JSON.stringify({ id: '2748', username: 'researcher' }) : null,
+  }
+  t.after(() => {
+    if (prevStorage === undefined) delete (globalThis as any).localStorage
+    else (globalThis as any).localStorage = prevStorage
+  })
+
+  const api = f.evaluate(readFileSync(new URL('../../../api/personal-marketplace.ts', import.meta.url), 'utf8'), {
+    '@/utils/request': {
+      get: async () => ({ data: [] }),
+      post: async (path: string, body: unknown) => {
+        posted.push({ path, body: JSON.parse(JSON.stringify(body)) })
+        return {
+          data: {
+            id: 'inst-mcp-1',
+            kind: 'mcp',
+            marketplace_id: 'agri-research-toolbox',
+            name: 'agri-research-toolbox',
+            mcp_service_id: 'svc-1',
+          },
+        }
+      },
+    },
+  })
+  const personal = f.evaluate(readFileSync(new URL('./usePersonalMarketplace.ts', import.meta.url), 'utf8'), {
+    vue,
+    '@/stores/auth': { useAuthStore: () => auth },
+    '@/stores/editorResources': { useEditorResourcesStore: () => ({ invalidate() {} }) },
+    '@/api/personal-marketplace': api,
+  })
+  const agriMcp = {
+    id: 'agri-research-toolbox',
+    title: '农业科研工具箱 MCP',
+    name: 'agri-research-toolbox',
+    description: '100 个纯农学工具',
+    category: '农业科研',
+    tags: ['100农学工具'],
+    featured: true,
+    order: 1,
+    transport_type: 'http-streamable' as const,
+    url: 'https://api.sumfen.com/mlgrowth/mcp/',
+    required_inputs: [
+      {
+        key: 'headers.X-Company-User-Id',
+        label: '用户标识 (X-Company-User-Id)',
+        auto_source: 'weknora_user.id',
+        required: true,
+      },
+    ],
+  }
+  const { vm } = f.component(new URL('./McpMarketplacePanel.vue', import.meta.url), {
+    'vue-i18n': { useI18n: () => ({ locale: vue.ref('zh-CN') }) },
+    'tdesign-vue-next': { MessagePlugin: { success() {}, warning: (m: string) => errors.push(m), error: (m: string) => errors.push(m) } },
+    '@/stores/auth': { useAuthStore: () => auth },
+    '@/api/mcp-service': { listMCPServices: async () => [] },
+    './usePersonalMarketplace': personal,
+    './marketplaceApi': { listMarketplaceMCP: async () => [agriMcp] },
+    './marketplaceHelpers': helpers,
+  }, { query: '' })
+
+  await flush()
+  vm.openDetail(agriMcp)
+  assert.equal(vm.activeManualInputs.length, 0)
+
+  vm.handleInstallTrigger(agriMcp)
+  await flush()
+  assert.equal(vm.configDialogVisible, false, 'should install in one click without opening input dialog')
+  assert.equal(posted.length, 1)
+  assert.equal(posted[0]?.path, '/api/v1/marketplace/personal/mcp/agri-research-toolbox')
+  assert.deepEqual(posted[0]?.body, { inputs: { 'headers.X-Company-User-Id': '2748' } })
+  assert.deepEqual(errors, [])
 })

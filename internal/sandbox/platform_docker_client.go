@@ -11,10 +11,27 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/sandbox/admission"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/moby/moby/client"
 )
 
 const platformSandboxLabel = "weknora_platform_sandbox"
 const platformSandboxOwnerLabel = "weknora_platform_owner"
+
+// Shared by session creation and the dedicated personal builder, across app
+// replicas and pinned platform generations. It never pauses an existing call.
+func PlatformSandboxCreateGate(reg admission.Registry) func(context.Context) (context.Context, func(), error) {
+	return func(ctx context.Context) (context.Context, func(), error) {
+		if reg == nil {
+			return nil, nil, fmt.Errorf("platform capacity admission unavailable")
+		}
+		barrier, err := reg.Close(ctx, admission.Scope{Tag: "platform-sandbox-create", Name: "capacity"}, 2*time.Minute)
+		if err != nil {
+			return nil, nil, err
+		}
+		bound, stop := admission.Bind(ctx, barrier)
+		return bound, func() { stop(); barrier.Release() }, nil
+	}
+}
 
 // PlatformSandboxTLSDirEnv identifies a deployment-owned credential directory.
 // A workspace cannot use it through another config or a connectivity probe.
@@ -90,6 +107,11 @@ func (c *platformDockerClient) Create(ctx context.Context, req RemoteCreateReque
 	if len(items) >= 6 || owned >= 2 {
 		return nil, fmt.Errorf("平台沙箱容量已达上限（平台 6 个、每用户 2 个会话），请结束旧会话或稍后重试")
 	}
+	if docker, ok := c.RemoteSandboxClient.(*DockerRemoteClient); ok {
+		if err := docker.platformResourceHeadroom(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if err := barrier.Check(); err != nil {
 		return nil, err
 	}
@@ -97,4 +119,32 @@ func (c *platformDockerClient) Create(ctx context.Context, req RemoteCreateReque
 	req.Metadata[platformSandboxLabel] = "true"
 	req.Metadata[platformSandboxOwnerLabel] = owner
 	return c.RemoteSandboxClient.Create(ctx, req)
+}
+
+func (c *DockerRemoteClient) platformResourceHeadroom(ctx context.Context) error {
+	items, err := c.api.ContainerList(ctx, client.ContainerListOptions{All: false})
+	if err != nil {
+		return fmt.Errorf("无法核对平台沙箱资源余量")
+	}
+	memory, cpus := c.settings.MemoryBytes, int64(c.settings.CPULimit*1e9)
+	for _, item := range items.Items {
+		view, err := c.api.ContainerInspect(ctx, item.ID, client.ContainerInspectOptions{})
+		if err != nil || view.Container.HostConfig == nil {
+			return fmt.Errorf("无法核对平台沙箱资源余量")
+		}
+		h := view.Container.HostConfig
+		if h.Memory <= 0 || h.NanoCPUs <= 0 {
+			return fmt.Errorf("平台存在未受限任务，暂不创建新的沙箱")
+		}
+		memory += h.Memory
+		cpus += h.NanoCPUs
+		if item.Labels[personalBuildLabel] == "true" && item.Labels["weknora.personal.stage"] != "export" {
+			memory += 256 << 20
+			cpus += 250_000_000
+		}
+	}
+	if memory > 14<<30 || cpus > 7_000_000_000 {
+		return fmt.Errorf("平台沙箱可用资源不足，请稍后重试；不会终止现有任务")
+	}
+	return nil
 }

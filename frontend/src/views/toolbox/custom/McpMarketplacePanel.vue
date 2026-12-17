@@ -105,7 +105,7 @@
           {{ pendingMcpItem.description }}
         </p>
         <div
-          v-for="field in pendingMcpItem.required_inputs || []"
+          v-for="field in pendingManualInputs"
           :key="field.key"
           class="mcp-config-field"
         >
@@ -221,10 +221,10 @@
         </div>
 
         <!-- 安装所需配置参数 -->
-        <div v-if="activeDetail.required_inputs?.length" class="detail-section">
+        <div v-if="activeManualInputs.length" class="detail-section">
           <div class="detail-section__title">{{ copy.requiredInputsTitle }}</div>
           <div class="detail-inputs-list">
-            <div v-for="field in activeDetail.required_inputs" :key="field.key" class="detail-input-item">
+            <div v-for="field in activeManualInputs" :key="field.key" class="detail-input-item">
               <div class="detail-input-top">
                 <span class="detail-input-name">{{ field.label }}</span>
                 <t-tag :theme="field.required ? 'warning' : 'default'" size="small" variant="light">
@@ -282,8 +282,10 @@ import {
   ALL_CATEGORY,
   extractCategories,
   filterMarketplaceItems,
+  getManualMcpInputs,
   getMarketBadgePalette,
   getMarketInitial,
+  resolveAutoMcpInputs,
 } from './marketplaceHelpers'
 
 const props = defineProps<{
@@ -396,6 +398,7 @@ const marketItems = ref<MarketplaceMCPItem[]>([])
 const installedServices = ref<MCPService[]>([])
 const selectedCategory = ref<string>(ALL_CATEGORY)
 const installingIds = ref<Set<string>>(new Set())
+let accountEpoch = 0
 
 // Config dialog state
 const configDialogVisible = ref(false)
@@ -409,6 +412,12 @@ const activeDetail = ref<MarketplaceMCPItem | null>(null)
 
 const activeInstalledService = computed(() =>
   activeDetail.value ? installedFor(activeDetail.value) : undefined,
+)
+const activeManualInputs = computed(() =>
+  activeDetail.value ? getManualMcpInputs(activeDetail.value) : [],
+)
+const pendingManualInputs = computed(() =>
+  pendingMcpItem.value ? getManualMcpInputs(pendingMcpItem.value) : [],
 )
 
 function authTypeLabel(item: MarketplaceMCPItem): string {
@@ -486,6 +495,8 @@ async function refreshInstalled() {
   }
 }
 watch(() => authStore.currentUserId, () => {
+  accountEpoch += 1
+  installingIds.value = new Set()
   installedServices.value = []
   closeConfigDialog()
   if (authStore.currentUserId) void refreshInstalled()
@@ -525,17 +536,24 @@ function handleInstallTrigger(item: MarketplaceMCPItem) {
     MessagePlugin.warning(copy.value.unsupportedStdio)
     return
   }
-  const fields = item.required_inputs || []
-  if (fields.length > 0) {
+  const manualFields = getManualMcpInputs(item)
+  if (manualFields.length > 0) {
     pendingMcpItem.value = item
     for (const key of Object.keys(configFormValues)) delete configFormValues[key]
-    for (const f of fields) {
+    for (const f of manualFields) {
       configFormValues[f.key] = f.default_value || ''
     }
     configDialogVisible.value = true
     return
   }
-  void doCreateMcp(item, {})
+  const autoInputs = resolveAutoMcpInputs(item, authStore.currentUserId)
+  for (const field of item.required_inputs || []) {
+    if (field.required && !(autoInputs[field.key] || '').trim()) {
+      MessagePlugin.warning(`${copy.value.missingRequired}${field.label}`)
+      return
+    }
+  }
+  void doCreateMcp(item, autoInputs)
 }
 
 function closeConfigDialog() {
@@ -547,32 +565,38 @@ function closeConfigDialog() {
 async function submitMcpConfigInstall() {
   const item = pendingMcpItem.value
   if (!item) return
+  const autoInputs = resolveAutoMcpInputs(item, authStore.currentUserId)
+  const mergedInputs: Record<string, string> = { ...autoInputs, ...configFormValues }
   for (const field of item.required_inputs || []) {
-    if (field.required && !(configFormValues[field.key] || '').trim()) {
+    if (field.required && !(mergedInputs[field.key] || '').trim()) {
       MessagePlugin.warning(`${copy.value.missingRequired}${field.label}`)
       return
     }
   }
   submittingConfig.value = true
   try {
-    if (await doCreateMcp(item, { ...configFormValues })) closeConfigDialog()
+    if (await doCreateMcp(item, mergedInputs)) closeConfigDialog()
   } finally {
     submittingConfig.value = false
   }
 }
 
 async function doCreateMcp(item: MarketplaceMCPItem, userInputs: Record<string, string>) {
+  const owner = authStore.currentUserId
+  const epoch = accountEpoch
   setInstalling(item.id, true)
   try {
-    await personal.install(item.id, userInputs)
+    const installed = await personal.install(item.id, userInputs)
+    if (!installed || epoch !== accountEpoch || owner !== authStore.currentUserId) return false
     await refreshInstalled()
+    if (epoch !== accountEpoch || owner !== authStore.currentUserId) return false
     MessagePlugin.success(copy.value.installedSuccess)
     return true
-  } catch (err: any) {
-    MessagePlugin.error(err?.message || copy.value.installFailed)
+  } catch (err: unknown) {
+    if (epoch === accountEpoch && owner === authStore.currentUserId) MessagePlugin.error(err instanceof Error ? err.message : copy.value.installFailed)
     return false
   } finally {
-    setInstalling(item.id, false)
+    if (epoch === accountEpoch) setInstalling(item.id, false)
   }
 }
 

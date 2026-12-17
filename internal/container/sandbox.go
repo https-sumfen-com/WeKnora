@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/redis/go-redis/v9"
@@ -140,6 +141,7 @@ func (c *repositorySessionExistenceChecker) SessionExists(
 func buildGlobalSandboxConfig() *sandbox.Config {
 	cfg := sandbox.DefaultConfig()
 	cfg.Type = sandbox.SandboxTypeDisabled
+	cfg.PersonalSkillRuntime, _ = strconv.ParseBool(strings.TrimSpace(os.Getenv("WEKNORA_PERSONAL_SKILL_RUNTIME_ENABLED")))
 	return cfg
 }
 

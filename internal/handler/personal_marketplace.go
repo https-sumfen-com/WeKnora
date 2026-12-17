@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,8 +15,10 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/agent/skills"
 	"github.com/Tencent/WeKnora/internal/application/repository"
+	"github.com/Tencent/WeKnora/internal/application/service"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/mcp"
+	"github.com/Tencent/WeKnora/internal/skillbundle"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/utils"
 	"github.com/gin-gonic/gin"
@@ -30,10 +34,18 @@ type PersonalMarketplaceHandler struct {
 	installs *repository.PersonalMarketplaceRepository
 	market   *CustomMarketplaceHandler
 	manager  *mcp.MCPManager
+	bundles  *service.PersonalSkillInstaller
 }
 
 func NewPersonalMarketplaceHandler(db *gorm.DB, manager *mcp.MCPManager) *PersonalMarketplaceHandler {
 	return &PersonalMarketplaceHandler{db: db, installs: repository.NewPersonalMarketplaceRepository(db), market: NewCustomMarketplaceHandler(""), manager: manager}
+}
+
+// WithBundleInstaller is wired only by trusted platform startup, never by an
+// install body. A nil installer retains the old instruction-only behavior.
+func (h *PersonalMarketplaceHandler) WithBundleInstaller(installer *service.PersonalSkillInstaller) *PersonalMarketplaceHandler {
+	h.bundles = installer
+	return h
 }
 
 func (h *PersonalMarketplaceHandler) authorize(c *gin.Context) (string, bool) {
@@ -57,6 +69,18 @@ func (h *PersonalMarketplaceHandler) List(c *gin.Context) {
 	if rows == nil {
 		rows = []types.PersonalMarketplaceInstall{}
 	}
+	if h.bundles != nil {
+		for i := range rows {
+			if rows[i].SkillBundle || rows[i].PendingVersionID != "" {
+				task, err := h.bundles.LatestTask(c.Request.Context(), rows[i].ID)
+				if err != nil && !errors.Is(err, repository.ErrPersonalSkillNotFound) {
+					h.bundleError(c, err)
+					return
+				}
+				rows[i].BuildTask = task
+			}
+		}
+	}
 	c.JSON(200, gin.H{"success": true, "data": rows})
 }
 
@@ -68,13 +92,6 @@ func (h *PersonalMarketplaceHandler) Install(c *gin.Context) {
 	kind, id := c.Param("kind"), c.Param("id")
 	if (kind != "skill" && kind != "mcp") || !marketplaceSafeIDRe.MatchString(id) {
 		_ = c.Error(apperrors.NewBadRequestError("无效的市场资源"))
-		return
-	}
-	if existing, err := h.installs.Get(c.Request.Context(), kind, id); err != nil {
-		_ = c.Error(apperrors.NewInternalServerError("无法读取个人安装记录"))
-		return
-	} else if existing != nil {
-		c.JSON(200, gin.H{"success": true, "data": existing})
 		return
 	}
 	var request struct {
@@ -91,6 +108,20 @@ func (h *PersonalMarketplaceHandler) Install(c *gin.Context) {
 		_ = c.Error(apperrors.NewBadRequestError("安装参数必须为单个 JSON 对象"))
 		return
 	}
+	if kind == "skill" && len(request.Inputs) != 0 {
+		_ = c.Error(apperrors.NewBadRequestError("市场技能不接受自定义包文件、包地址或安装参数"))
+		return
+	}
+	// Validate even idempotent requests: an existing grant must not turn an
+	// unsupported upload/URL/sandbox request into a misleading success response.
+	existing, err := h.installs.Get(c.Request.Context(), kind, id)
+	if err != nil {
+		_ = c.Error(apperrors.NewInternalServerError("无法读取个人安装记录"))
+		return
+	} else if existing != nil && (kind != "skill" || h.bundles == nil) {
+		c.JSON(200, gin.H{"success": true, "data": existing})
+		return
+	}
 	tenantID, _ := types.TenantIDFromContext(c.Request.Context())
 	if tenantID == 0 {
 		_ = c.Error(apperrors.NewForbiddenError("需要有效工作区"))
@@ -100,13 +131,25 @@ func (h *PersonalMarketplaceHandler) Install(c *gin.Context) {
 	row := &types.PersonalMarketplaceInstall{ID: uuid.NewString(), OwnerUserID: owner,
 		Kind: kind, MarketplaceID: id, TenantID: tenantID, CreatedAt: now, UpdatedAt: now}
 	var connector *types.MCPService
-	var err error
 	if kind == "skill" {
-		if len(request.Inputs) != 0 {
-			_ = c.Error(apperrors.NewBadRequestError("该指令技能无需安装参数"))
+		err = h.prepareSkill(row)
+		if err == nil && existing != nil && !existing.SkillBundle {
+			c.JSON(200, gin.H{"success": true, "data": existing})
 			return
 		}
-		err = h.prepareSkill(row)
+		if h.bundles != nil && (err != nil || (existing != nil && existing.SkillBundle)) {
+			result, installErr := h.bundles.Install(c.Request.Context(), id)
+			if installErr != nil {
+				h.bundleError(c, installErr)
+				return
+			}
+			status := 202
+			if result.Task.Status == types.PersonalSkillReady {
+				status = 200
+			}
+			c.JSON(status, gin.H{"success": true, "data": result.Install, "task": result.Task})
+			return
+		}
 	} else {
 		connector, err = h.prepareConnector(row, request.Inputs)
 	}
@@ -217,18 +260,29 @@ func (h *PersonalMarketplaceHandler) prepareConnector(row *types.PersonalMarketp
 	if item.TransportType != "http-streamable" && item.TransportType != "sse" {
 		return nil, fmt.Errorf("当前平台不支持 stdio 连接器；不会在应用主机运行启动命令")
 	}
+	effectiveInputs := make(map[string]string, len(inputs))
+	for key, val := range inputs {
+		effectiveInputs[key] = val
+	}
 	allowed := make(map[string]bool)
+	autoNonSecretHeaders := make(map[string]bool)
 	secret := false
 	for _, field := range item.RequiredInputs {
 		allowed[field.Key] = true
-		if field.Required && strings.TrimSpace(inputs[field.Key]) == "" {
+		if field.AutoSource == "weknora_user.id" && strings.TrimSpace(effectiveInputs[field.Key]) == "" {
+			effectiveInputs[field.Key] = row.OwnerUserID
+		}
+		if field.AutoSource != "" && !field.Secret && strings.HasPrefix(field.Key, "headers.") {
+			autoNonSecretHeaders[strings.TrimPrefix(field.Key, "headers.")] = true
+		}
+		if field.Required && strings.TrimSpace(effectiveInputs[field.Key]) == "" {
 			return nil, fmt.Errorf("请填写必填项：%s", field.Label)
 		}
-		if field.Secret && inputs[field.Key] != "" {
+		if field.Secret && effectiveInputs[field.Key] != "" {
 			secret = true
 		}
 	}
-	for key := range inputs {
+	for key := range effectiveInputs {
 		if !allowed[key] {
 			return nil, fmt.Errorf("不支持的连接器参数")
 		}
@@ -243,7 +297,7 @@ func (h *PersonalMarketplaceHandler) prepareConnector(row *types.PersonalMarketp
 	data, _ := json.Marshal(payload)
 	templateDigest := sha256.Sum256(data)
 	_ = json.Unmarshal(data, &payload)
-	for key, value := range inputs {
+	for key, value := range effectiveInputs {
 		if strings.TrimSpace(value) == "" {
 			continue
 		}
@@ -285,7 +339,14 @@ func (h *PersonalMarketplaceHandler) prepareConnector(row *types.PersonalMarketp
 	if svc.URL == nil || strings.TrimSpace(*svc.URL) == "" {
 		return nil, fmt.Errorf("连接器地址不能为空")
 	}
-	if len(svc.Headers) > 0 || (svc.AuthConfig != nil && (svc.AuthConfig.APIKey != "" || svc.AuthConfig.Token != "" || svc.AuthConfig.ClientSecret != "" || len(svc.AuthConfig.CustomHeaders) > 0)) {
+	hasSensitiveHeaders := false
+	for headerKey := range svc.Headers {
+		if !autoNonSecretHeaders[headerKey] {
+			hasSensitiveHeaders = true
+			break
+		}
+	}
+	if hasSensitiveHeaders || (svc.AuthConfig != nil && (svc.AuthConfig.APIKey != "" || svc.AuthConfig.Token != "" || svc.AuthConfig.ClientSecret != "" || len(svc.AuthConfig.CustomHeaders) > 0)) {
 		if utils.GetAESKey() == nil {
 			return nil, fmt.Errorf("平台未配置凭据加密，拒绝明文保存个人凭据")
 		}
@@ -312,6 +373,16 @@ func (h *PersonalMarketplaceHandler) Uninstall(c *gin.Context) {
 		_ = c.Error(apperrors.NewNotFoundError("个人安装不存在"))
 		return
 	}
+	if row.Kind == "skill" && (row.SkillBundle || row.PendingVersionID != "") {
+		// Revocation must fence the pending worker atomically with deleting
+		// the grant, including when new installation is temporarily disabled.
+		if err := repository.NewPersonalSkillBundleRepository(h.db).Uninstall(c.Request.Context(), row.ID); err != nil {
+			h.bundleError(c, err)
+			return
+		}
+		c.JSON(200, gin.H{"success": true})
+		return
+	}
 	err = h.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		if row.MCPServiceID != "" {
 			if err := tx.Where("id = ? AND owner_user_id = ?", row.MCPServiceID, owner).Delete(&types.MCPService{}).Error; err != nil {
@@ -328,4 +399,114 @@ func (h *PersonalMarketplaceHandler) Uninstall(c *gin.Context) {
 		_ = h.manager.CloseClient(row.MCPServiceID)
 	}
 	c.JSON(200, gin.H{"success": true})
+}
+
+func (h *PersonalMarketplaceHandler) bundleError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, repository.ErrPersonalSkillNotFound), errors.Is(err, fs.ErrNotExist):
+		_ = c.Error(apperrors.NewNotFoundError("个人技能版本或安装任务不存在"))
+	case errors.Is(err, repository.ErrPersonalSkillBusy), errors.Is(err, repository.ErrPersonalSkillStale):
+		_ = c.Error(apperrors.NewConflictError("安装状态已变化或正在清理，请刷新后重试"))
+	case errors.Is(err, service.ErrPersonalSkillDisabled), errors.Is(err, service.ErrPersonalSkillBackend):
+		_ = c.Error(apperrors.NewServiceUnavailableError("平台个人技能安装暂不可用，请联系管理员"))
+	case errors.Is(err, service.ErrPersonalSkillSource):
+		_ = c.Error(apperrors.NewBadRequestError("市场技能包无效、超出限制或不受支持"))
+	case errors.Is(err, skillbundle.ErrQuota):
+		_ = c.Error(apperrors.NewTooManyRequestsError("个人技能存储额度或平台可用空间不足"))
+	default:
+		_ = c.Error(apperrors.NewInternalServerError("无法处理个人技能安装，请稍后重试"))
+	}
+}
+
+// These endpoints have a separate static prefix; task/version IDs can never
+// be interpreted as a marketplace kind or a sandbox configuration ID.
+func (h *PersonalMarketplaceHandler) BundleTask(c *gin.Context) {
+	h.bundleTask(c, "status")
+}
+func (h *PersonalMarketplaceHandler) CancelBundleTask(c *gin.Context) {
+	h.bundleTask(c, "cancel")
+}
+func (h *PersonalMarketplaceHandler) RetryBundleTask(c *gin.Context) {
+	h.bundleTask(c, "retry")
+}
+func (h *PersonalMarketplaceHandler) bundleTask(c *gin.Context, operation string) {
+	if _, ok := h.authorize(c); !ok {
+		return
+	}
+	if h.bundles == nil {
+		h.bundleError(c, service.ErrPersonalSkillDisabled)
+		return
+	}
+	var task *types.PersonalSkillBuildTask
+	var err error
+	switch operation {
+	case "cancel":
+		task, err = h.bundles.Cancel(c.Request.Context(), c.Param("task_id"))
+	case "retry":
+		task, err = h.bundles.Retry(c.Request.Context(), c.Param("task_id"))
+	default:
+		task, err = h.bundles.Task(c.Request.Context(), c.Param("task_id"))
+	}
+	if err != nil {
+		h.bundleError(c, err)
+		return
+	}
+	status := 200
+	if operation == "retry" {
+		status = 202
+	}
+	c.JSON(status, gin.H{"success": true, "data": task})
+}
+
+func (h *PersonalMarketplaceHandler) BundleFiles(c *gin.Context) {
+	if _, ok := h.authorize(c); !ok {
+		return
+	}
+	if h.bundles == nil {
+		h.bundleError(c, service.ErrPersonalSkillDisabled)
+		return
+	}
+	files, err := h.bundles.VersionFiles(c.Request.Context(), c.Param("version_id"))
+	if err != nil {
+		h.bundleError(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"success": true, "data": files})
+}
+
+func (h *PersonalMarketplaceHandler) BundleFile(c *gin.Context) {
+	if _, ok := h.authorize(c); !ok {
+		return
+	}
+	if h.bundles == nil {
+		h.bundleError(c, service.ErrPersonalSkillDisabled)
+		return
+	}
+	body, err := h.bundles.VersionFile(c.Request.Context(), c.Param("version_id"), c.Query("path"))
+	if err != nil {
+		h.bundleError(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"success": true, "data": gin.H{"content": string(body)}})
+}
+
+func (h *PersonalMarketplaceHandler) InstructionDefinition(c *gin.Context) {
+	if _, ok := h.authorize(c); !ok {
+		return
+	}
+	if c.Param("kind") != "skill" {
+		h.bundleError(c, repository.ErrPersonalSkillNotFound)
+		return
+	}
+	row, err := h.installs.Get(c.Request.Context(), "skill", c.Param("id"))
+	if err != nil {
+		h.bundleError(c, err)
+		return
+	}
+	if row == nil || row.SkillBundle {
+		h.bundleError(c, repository.ErrPersonalSkillNotFound)
+		return
+	}
+	markdown := fmt.Sprintf("---\nname: %q\ndescription: %q\n---\n\n%s", row.Name, row.Description, row.Instructions)
+	c.JSON(200, gin.H{"success": true, "data": gin.H{"markdown": markdown, "files": []string{"SKILL.md"}}})
 }

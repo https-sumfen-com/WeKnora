@@ -36,7 +36,8 @@ type TenantSandboxConfigRepository interface {
 }
 
 type tenantSandboxConfigRepository struct {
-	db *gorm.DB
+	db              *gorm.DB
+	personalBundles bool
 }
 
 // GormDB is the database this repository writes.
@@ -55,6 +56,10 @@ func GormDB(repo any) *gorm.DB {
 // NewTenantSandboxConfigRepository returns a GORM-backed implementation.
 func NewTenantSandboxConfigRepository(db *gorm.DB) TenantSandboxConfigRepository {
 	return &tenantSandboxConfigRepository{db: db}
+}
+
+func NewTenantSandboxConfigRepositoryWithPersonalBundles(db *gorm.DB, enabled bool) TenantSandboxConfigRepository {
+	return &tenantSandboxConfigRepository{db: db, personalBundles: enabled}
 }
 
 func (r *tenantSandboxConfigRepository) Create(

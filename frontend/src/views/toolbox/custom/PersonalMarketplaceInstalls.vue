@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, onScopeDispose } from 'vue'
 import { DialogPlugin, MessagePlugin } from 'tdesign-vue-next'
 import { useI18n } from 'vue-i18n'
 import { marked } from 'marked'
@@ -7,12 +7,11 @@ import DOMPurify from 'dompurify'
 import { useAuthStore } from '@/stores/auth'
 import { usePersonalMarketplace } from './usePersonalMarketplace'
 import type { PersonalMarketplaceInstall, PersonalMarketplaceKind } from '@/api/personal-marketplace'
+import { getPersonalSkillFiles, getPersonalSkillFile, getPersonalInstruction } from '@/api/personal-marketplace'
 import {
-  getMarketplaceSkillDetail,
   listMarketplaceMCP,
   listMarketplaceSkills,
   type MarketplaceMCPItem,
-  type MarketplaceSkillDetail,
   type MarketplaceSkillItem,
 } from './marketplaceApi'
 import { getMarketBadgePalette, getMarketInitial } from './marketplaceHelpers'
@@ -23,6 +22,10 @@ import {
   resolvePersonalIconDataUrl,
   resolvePersonalMcpItem,
   resolvePersonalSkillItem,
+  personalSkillBusy,
+  personalSkillUsable,
+  personalSkillStatus,
+  personalPreviewVersion,
 } from './personalInstallHelpers'
 
 const props = defineProps<{ kind: PersonalMarketplaceKind }>()
@@ -35,10 +38,16 @@ watch(() => personal.rows.value.length, (count) => emit('count', count), { immed
 
 const skillMarketMap = ref<Map<string, MarketplaceSkillItem>>(new Map())
 const mcpMarketMap = ref<Map<string, MarketplaceMCPItem>>(new Map())
-const detailCache = ref<Record<string, MarketplaceSkillDetail>>({})
+const detailCache = ref<Record<string, {markdown: string; files: string[]}>>({})
 const previewVisible = ref(false)
 const activeRow = ref<PersonalMarketplaceInstall | null>(null)
 const detailLoading = ref(false)
+const detailError = ref('')
+const taskBusy = ref('')
+const selectedFile = ref('')
+const selectedContent = ref('')
+let fileSeq = 0
+let taskSeq = 0
 
 let marketLoadSeq = 0
 let detailLoadSeq = 0
@@ -61,6 +70,10 @@ async function loadMarketMetadata(kind: PersonalMarketplaceKind) {
 watch(
   () => props.kind,
   (kind) => {
+    detailLoadSeq += 1
+    fileSeq += 1
+    taskSeq += 1
+    taskBusy.value = ''
     previewVisible.value = false
     activeRow.value = null
     void loadMarketMetadata(kind)
@@ -71,10 +84,30 @@ watch(
 watch(
   () => auth.currentUserId,
   () => {
+    detailLoadSeq += 1
+    fileSeq += 1
+    taskSeq += 1
+    taskBusy.value = ''
+    detailCache.value = {}
+    detailLoading.value = false
+    detailError.value = ''
+    selectedFile.value = ''
+    selectedContent.value = ''
     previewVisible.value = false
     activeRow.value = null
   },
 )
+
+watch(() => personal.rows.value, (rows) => {
+  if (!activeRow.value) return
+  const latest = rows.find(row => row.id === activeRow.value?.id)
+  if (!latest) { previewVisible.value = false; activeRow.value = null; return }
+  const changed = personalPreviewVersion(latest) !== personalPreviewVersion(activeRow.value)
+  activeRow.value = latest
+  if (changed && previewVisible.value) void openPreview(latest)
+})
+
+onScopeDispose(() => { marketLoadSeq += 1; detailLoadSeq += 1; fileSeq += 1; taskSeq += 1 })
 
 const copy = computed(() => {
   if (isZh.value) {
@@ -175,37 +208,86 @@ const activeAuthor = computed(() => {
 
 const activeCategory = computed(() => (activeRow.value ? rowCategory(activeRow.value) : ''))
 
+function detailKey(row: PersonalMarketplaceInstall) { return personalPreviewVersion(row) || row.marketplace_id }
+
 const activeDetailFiles = computed(() => {
   if (!activeRow.value || activeRow.value.kind !== 'skill') return []
-  return detailCache.value[activeRow.value.marketplace_id]?.files ?? []
+  return detailCache.value[detailKey(activeRow.value)]?.files ?? []
 })
 
 const activeDetailHtml = computed(() => {
   if (!activeRow.value || activeRow.value.kind !== 'skill') return ''
-  const raw = detailCache.value[activeRow.value.marketplace_id]?.markdown?.trim()
+  const raw = detailCache.value[detailKey(activeRow.value)]?.markdown?.trim()
   if (!raw) return ''
   const rendered = marked.parse(raw, { async: false }) as string
   return DOMPurify.sanitize(rendered)
 })
 
 async function openPreview(row: PersonalMarketplaceInstall) {
+  fileSeq += 1
   activeRow.value = row
   previewVisible.value = true
   if (row.kind !== 'skill') return
   const marketId = row.marketplace_id
-  if (!marketId || detailCache.value[marketId]) return
+  const key = detailKey(row)
+  selectedFile.value = ''
+  selectedContent.value = ''
+  detailError.value = ''
+  if (!marketId || detailCache.value[key]) return
   const seq = ++detailLoadSeq
   detailLoading.value = true
   try {
-    const detail = await getMarketplaceSkillDetail(marketId)
+    const version = personalPreviewVersion(row)
+    const detail = version
+      ? {markdown: await getPersonalSkillFile(version, 'SKILL.md'), files: await getPersonalSkillFiles(version)}
+      : await getPersonalInstruction(marketId)
     if (seq === detailLoadSeq && detail) {
-      detailCache.value = { ...detailCache.value, [marketId]: detail }
+      detailCache.value = { ...detailCache.value, [key]: detail }
     }
-  } catch {
-    // Fallback to row.description silently
+  } catch (error: unknown) {
+    if (seq === detailLoadSeq) detailError.value = error instanceof Error ? error.message : 'Unable to load private skill snapshot'
   } finally {
     if (seq === detailLoadSeq) detailLoading.value = false
   }
+}
+
+async function previewFile(row: PersonalMarketplaceInstall, name: string) {
+  const version = personalPreviewVersion(row)
+  if (!version) return
+  const owner = auth.currentUserId
+  const seq = ++fileSeq
+  selectedFile.value = name
+  selectedContent.value = ''
+  try {
+    const content = await getPersonalSkillFile(version, name)
+    if (seq === fileSeq && owner === auth.currentUserId && activeRow.value?.id === row.id) selectedContent.value = content
+  } catch (error: unknown) {
+    if (seq === fileSeq && owner === auth.currentUserId) selectedContent.value = error instanceof Error ? error.message : 'Preview unavailable'
+  }
+}
+
+async function controlTask(row: PersonalMarketplaceInstall, action: 'cancel' | 'retry') {
+  if (!row.build_task || taskBusy.value) return
+  const owner = auth.currentUserId
+  const seq = ++taskSeq
+  taskBusy.value = row.id
+  try {
+    await personal.taskAction(row.build_task.id, action)
+  } catch (error: unknown) {
+    if (owner === auth.currentUserId) MessagePlugin.error(error instanceof Error ? error.message : 'Task update failed')
+  } finally { if (seq === taskSeq) taskBusy.value = '' }
+}
+
+async function updateSkill(row: PersonalMarketplaceInstall) {
+  if (taskBusy.value) return
+  const owner = auth.currentUserId
+  const seq = ++taskSeq
+  taskBusy.value = row.id
+  try {
+    const result = await personal.install(row.marketplace_id)
+    if (result) MessagePlugin.info(personalSkillBusy(result) ? (isZh.value ? '已提交更新，原版本继续可用' : 'Update queued; previous version remains available') : (isZh.value ? '已是当前版本' : 'Already up to date'))
+  } catch (error: unknown) { if (owner === auth.currentUserId) MessagePlugin.error(error instanceof Error ? error.message : 'Update failed') }
+  finally { if (seq === taskSeq) taskBusy.value = '' }
 }
 
 function uninstall(row: PersonalMarketplaceInstall) {
@@ -224,6 +306,7 @@ function uninstall(row: PersonalMarketplaceInstall) {
       }
       try {
         await personal.uninstall(row.marketplace_id)
+        if (owner !== auth.currentUserId) { dialog.hide(); return }
         if (activeRow.value?.id === row.id) {
           previewVisible.value = false
           activeRow.value = null
@@ -241,6 +324,7 @@ function uninstall(row: PersonalMarketplaceInstall) {
 <template>
   <section class="personal-installs">
     <p class="personal-installs__hint">{{ copy.hint }}</p>
+    <p v-if="personal.error?.value" role="alert">{{ personal.error.value }}</p>
     <t-loading v-if="personal.loading.value" />
     <t-empty v-else-if="personal.rows.value.length === 0" :description="copy.empty" />
     <article
@@ -264,6 +348,8 @@ function uninstall(row: PersonalMarketplaceInstall) {
             <span v-if="row.version" class="personal-installs__version">v{{ row.version }}</span>
           </div>
           <p class="personal-installs__desc">{{ rowDescription(row) }}</p>
+          <p role="status">{{ personalSkillStatus(row, isZh) }}</p>
+          <p v-if="row.build_task?.error_message" role="alert">{{ row.build_task.error_message }}</p>
         </div>
       </div>
 
@@ -293,8 +379,8 @@ function uninstall(row: PersonalMarketplaceInstall) {
           <div class="detail-head-meta">
             <div class="detail-name-row">
               <span class="detail-name">{{ displayTitle(activeRow) }}</span>
-              <t-tag theme="success" size="small" variant="light">
-                {{ copy.installed }}
+              <t-tag :theme="personalSkillUsable(activeRow) ? 'success' : 'default'" size="small" variant="light">
+                {{ personalSkillStatus(activeRow, isZh) }}
               </t-tag>
             </div>
             <div class="detail-sub">
@@ -315,8 +401,12 @@ function uninstall(row: PersonalMarketplaceInstall) {
         <div class="detail-section detail-section--compact">
           <div class="detail-section__title">{{ copy.installStatusTitle }}</div>
           <div class="detail-chips">
-            <span class="detail-chip detail-chip--success">{{ copy.personalInstalled }}</span>
+            <span class="detail-chip" role="status">{{ personalSkillStatus(activeRow, isZh) }}</span>
           </div>
+          <p v-if="activeRow.build_task?.error_message" role="alert">{{ activeRow.build_task.error_message }}</p>
+          <t-button v-if="personalSkillBusy(activeRow)" :loading="taskBusy === activeRow.id" variant="outline" @click="controlTask(activeRow, 'cancel')">{{ isZh ? '取消安装' : 'Cancel installation' }}</t-button>
+          <t-button v-if="activeRow.build_task && ['failed', 'cancelled'].includes(activeRow.build_task.status) && activeRow.build_task.attempts < 3 && activeRow.build_task.error_code !== 'cleanup_pending'" :loading="taskBusy === activeRow.id" variant="outline" @click="controlTask(activeRow, 'retry')">{{ isZh ? '重试安装' : 'Retry installation' }}</t-button>
+          <t-button v-if="activeRow.kind === 'skill' && personalSkillUsable(activeRow) && !personalSkillBusy(activeRow)" :loading="taskBusy === activeRow.id" variant="outline" @click="updateSkill(activeRow)">{{ isZh ? '检查市场更新' : 'Check for updates' }}</t-button>
         </div>
 
         <!-- 技能详情预览 -->
@@ -326,15 +416,17 @@ function uninstall(row: PersonalMarketplaceInstall) {
               {{ copy.bundleFilesLabel }} ({{ activeDetailFiles.length }})
             </div>
             <div class="detail-chips">
-              <span v-for="file in activeDetailFiles" :key="file" class="detail-chip">
+              <button v-for="file in activeDetailFiles" :key="file" type="button" class="detail-chip" @click="previewFile(activeRow, file)">
                 <t-icon name="file-code" size="13px" />
                 <span>{{ file }}</span>
-              </span>
+              </button>
             </div>
+            <div v-if="selectedFile"><h4>{{ selectedFile }}</h4><pre class="personal-file-preview">{{ selectedContent }}</pre></div>
           </div>
 
           <div class="detail-section">
             <div class="detail-section__title">{{ copy.docTitle }}</div>
+            <p v-if="detailError" role="alert">{{ detailError }}</p>
             <div v-if="detailLoading" class="detail-doc-loading">
               <t-loading size="small" :text="copy.loadingDoc" />
             </div>
@@ -390,6 +482,15 @@ function uninstall(row: PersonalMarketplaceInstall) {
 </template>
 
 <style scoped lang="less">
+.personal-file-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 360px;
+  overflow: auto;
+  font-family: var(--app-font-family-mono);
+  background: var(--td-bg-color-secondarycontainer);
+  padding: 12px;
+}
 .personal-installs {
   display: grid;
   gap: 12px;

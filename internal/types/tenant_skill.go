@@ -79,6 +79,9 @@ type TenantSkillEntity struct {
 	// Builtin marks a row the backend synthesized for this run. It is not a
 	// database column and it has no uploaded bundle.
 	Builtin bool `json:"-" gorm:"-"`
+	// PersonalInstallID is a live account grant, not a tenant catalog row or
+	// baked image. A version-aware source must recheck it on every tool call.
+	PersonalInstallID string `json:"-" gorm:"-"`
 
 	// InstalledSnapshotID is the snapshot produced by this skill's install,
 	// kept for audit and chain troubleshooting.

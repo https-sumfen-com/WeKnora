@@ -15,8 +15,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/gin-gonic/gin"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
+	"github.com/gin-gonic/gin"
 )
 
 const (
@@ -71,6 +71,7 @@ type MarketplaceMCPInputField struct {
 	Label        string `json:"label"`
 	Placeholder  string `json:"placeholder,omitempty"`
 	DefaultValue string `json:"default_value,omitempty"`
+	AutoSource   string `json:"auto_source,omitempty"`
 	Secret       bool   `json:"secret,omitempty"`
 	Required     bool   `json:"required,omitempty"`
 }
@@ -131,6 +132,12 @@ type CustomMarketplaceHandler struct {
 // it resolves WEKNORA_MARKETPLACE_DIR or falls back to ./marketplace / /app/marketplace.
 func NewCustomMarketplaceHandler(rootDir string) *CustomMarketplaceHandler {
 	return &CustomMarketplaceHandler{rootDir: strings.TrimSpace(rootDir)}
+}
+
+// PublishedMarketplaceDirectory is the trusted platform source shared by
+// listing and personal installation. It is never derived from request data.
+func PublishedMarketplaceDirectory() string {
+	return NewCustomMarketplaceHandler("").resolveRootDir()
 }
 
 func (h *CustomMarketplaceHandler) resolveRootDir() string {

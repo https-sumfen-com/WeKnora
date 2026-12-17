@@ -83,7 +83,7 @@ func skillsForRunWithPolicy(
 	if err != nil || cfg == nil || cfg.Config == nil {
 		return configID, nil, true
 	}
-	return configID, effectiveTenantSkills(ctx, configs, skills, tenantID, configID), cfg.Config.PlatformManaged
+	return configID, effectiveTenantSkills(ctx, configs, skills, tenantID, configID, sessionID), cfg.Config.PlatformManaged
 }
 
 // effectiveTenantSkills returns the installed skills this run can actually
@@ -112,6 +112,7 @@ func effectiveTenantSkills(
 	skills installedSkillLister,
 	tenantID uint64,
 	configID string,
+	sessionIDs ...string,
 ) []*types.TenantSkillEntity {
 	if configs == nil || configID == "" || tenantID == 0 {
 		return nil
@@ -131,7 +132,19 @@ func effectiveTenantSkills(
 			PersonalSkills(context.Context, uint64, string) ([]*types.TenantSkillEntity, error)
 		}
 		if reader, ok := configs.(personalReader); ok {
-			rows, err := reader.PersonalSkills(ctx, tenantID, configID)
+			var rows []*types.TenantSkillEntity
+			var err error
+			if len(sessionIDs) > 0 && sessionIDs[0] != "" {
+				if sessionReader, ok := configs.(interface {
+					PersonalSkillsForSession(context.Context, uint64, string, string) ([]*types.TenantSkillEntity, error)
+				}); ok {
+					rows, err = sessionReader.PersonalSkillsForSession(ctx, tenantID, configID, sessionIDs[0])
+				} else {
+					return nil
+				}
+			} else {
+				rows, err = reader.PersonalSkills(ctx, tenantID, configID)
+			}
 			if err != nil {
 				logger.Warnf(ctx, "[skill] personal installations unavailable: %v", err)
 				return nil

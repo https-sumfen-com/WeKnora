@@ -24,7 +24,7 @@
               v-for="item in featuredItems"
               :key="'feat-' + item.id"
               class="market-card market-card--featured"
-              :class="{ 'is-installed': Boolean(installedFor(item)) }"
+              :class="{ 'is-installed': usableFor(item) }"
               role="button"
               tabindex="0"
               @click="openDetail(item)"
@@ -42,7 +42,7 @@
                       type="button"
                       class="market-card__action"
                       :class="{
-                        'is-installed': Boolean(installedFor(item)),
+                        'is-installed': usableFor(item),
                         'is-loading': installingIds.has(item.id),
                       }"
                       :disabled="installingIds.has(item.id) || (!canManage && !installedFor(item))"
@@ -50,7 +50,7 @@
                       @click.stop="handleActionClick(item)"
                     >
                       <t-loading v-if="installingIds.has(item.id)" size="12px" />
-                      <t-icon v-else-if="installedFor(item)" name="check" size="14px" />
+                      <t-icon v-else-if="installedFor(item)" :name="usableFor(item) ? 'check' : 'time'" size="14px" />
                       <t-icon v-else name="add" size="15px" />
                     </button>
                   </t-tooltip>
@@ -60,6 +60,7 @@
                   <span v-if="item.category" class="meta-chip">{{ item.category }}</span>
                   <span v-if="item.version" class="meta-text">v{{ item.version }}</span>
                   <span v-if="item.has_scripts" class="meta-text">{{ copy.withScripts }}</span>
+                  <span v-if="installedFor(item)" class="meta-text" role="status">{{ statusFor(item) }}</span>
                 </div>
               </div>
             </article>
@@ -106,7 +107,7 @@
               v-for="item in filteredItems"
               :key="item.id"
               class="market-card"
-              :class="{ 'is-installed': Boolean(installedFor(item)) }"
+              :class="{ 'is-installed': usableFor(item) }"
               role="button"
               tabindex="0"
               @click="openDetail(item)"
@@ -124,7 +125,7 @@
                       type="button"
                       class="market-card__action"
                       :class="{
-                        'is-installed': Boolean(installedFor(item)),
+                        'is-installed': usableFor(item),
                         'is-loading': installingIds.has(item.id),
                       }"
                       :disabled="installingIds.has(item.id) || (!canManage && !installedFor(item))"
@@ -132,7 +133,7 @@
                       @click.stop="handleActionClick(item)"
                     >
                       <t-loading v-if="installingIds.has(item.id)" size="12px" />
-                      <t-icon v-else-if="installedFor(item)" name="check" size="14px" />
+                      <t-icon v-else-if="installedFor(item)" :name="usableFor(item) ? 'check' : 'time'" size="14px" />
                       <t-icon v-else name="add" size="15px" />
                     </button>
                   </t-tooltip>
@@ -142,6 +143,7 @@
                   <span v-if="item.category" class="meta-chip">{{ item.category }}</span>
                   <span v-if="item.version" class="meta-text">v{{ item.version }}</span>
                   <span v-if="item.has_scripts" class="meta-text">{{ copy.withScripts }}</span>
+                  <span v-if="installedFor(item)" class="meta-text" role="status">{{ statusFor(item) }}</span>
                 </div>
               </div>
             </article>
@@ -166,8 +168,8 @@
           <div class="detail-head-meta">
             <div class="detail-name-row">
               <span class="detail-name">{{ activeDetail.title }}</span>
-              <t-tag v-if="installedFor(activeDetail)" theme="success" size="small" variant="light">
-                {{ copy.installed }}
+              <t-tag v-if="installedFor(activeDetail)" :theme="usableFor(activeDetail) ? 'success' : 'default'" size="small" variant="light">
+                {{ statusFor(activeDetail) }}
               </t-tag>
               <t-tag v-else theme="default" size="small" variant="light">
                 {{ copy.notInstalled }}
@@ -191,7 +193,7 @@
         <!-- 已安装沙箱概览 -->
         <div v-if="activeInstalledCatalog" class="detail-section detail-section--compact">
           <div class="detail-section__title">{{ copy.installStatusTitle }}</div>
-          <span class="detail-chip detail-chip--success">{{ copy.personalInstalled }}</span>
+          <span class="detail-chip" role="status">{{ statusFor(activeDetail) }}</span>
         </div>
 
         <!-- 包含文件 -->
@@ -256,6 +258,7 @@ import DOMPurify from 'dompurify'
 import EmptyState from '@/components/EmptyState.vue'
 import { useAuthStore } from '@/stores/auth'
 import { usePersonalMarketplace } from './usePersonalMarketplace'
+import { personalSkillBusy, personalSkillUsable, personalSkillStatus } from './personalInstallHelpers'
 import type { PersonalMarketplaceInstall } from '@/api/personal-marketplace'
 import {
   getMarketplaceSkillDetail,
@@ -371,6 +374,7 @@ const loading = ref(true)
 const marketItems = ref<MarketplaceSkillItem[]>([])
 const selectedCategory = ref<string>(ALL_CATEGORY)
 const installingIds = ref<Set<string>>(new Set())
+watch(() => authStore.currentUserId, () => { installingIds.value = new Set() })
 
 
 // Detail drawer state
@@ -419,8 +423,18 @@ function installedFor(item: MarketplaceSkillItem): PersonalMarketplaceInstall | 
   return personal.rows.value.find((row) => row.marketplace_id === item.id)
 }
 
+function usableFor(item: MarketplaceSkillItem): boolean {
+  const installed = installedFor(item)
+  return Boolean(installed && personalSkillUsable(installed))
+}
+
+function statusFor(item: MarketplaceSkillItem): string {
+  const installed = installedFor(item)
+  return installed ? personalSkillStatus(installed, !locale.value || locale.value.toLowerCase().startsWith('zh')) : copy.value.notInstalled
+}
+
 function actionTooltip(item: MarketplaceSkillItem): string {
-  if (installedFor(item)) return copy.value.installedAction
+  if (installedFor(item)) return statusFor(item) + ' · ' + copy.value.manageInstalled
   if (!canManage.value) return copy.value.noPermission
   return copy.value.installAction
 }
@@ -486,14 +500,20 @@ function handleActionClick(item: MarketplaceSkillItem) {
 
 async function handleInstall(item: MarketplaceSkillItem) {
   if (!canManage.value || installingIds.value.has(item.id)) return
+  const owner = authStore.currentUserId
   setInstalling(item.id, true)
   try {
-    await personal.install(item.id)
-    MessagePlugin.success(copy.value.installedSuccess)
-  } catch (err: any) {
-    MessagePlugin.error(err?.message || copy.value.installFailed)
+    const installed = await personal.install(item.id)
+    if (!installed) return
+    if (personalSkillBusy(installed)) {
+      MessagePlugin.info(!locale.value || locale.value.toLowerCase().startsWith('zh') ? '已提交安装，请在“我的技能”查看进度；成功后才可在对话中 @ 使用。' : 'Installation queued. Check My Skills for progress before using it in chat.')
+    } else {
+      MessagePlugin.success(copy.value.installedSuccess)
+    }
+  } catch (err: unknown) {
+    if (owner === authStore.currentUserId) MessagePlugin.error(err instanceof Error ? err.message : copy.value.installFailed)
   } finally {
-    setInstalling(item.id, false)
+    if (owner === authStore.currentUserId) setInstalling(item.id, false)
   }
 }
 
