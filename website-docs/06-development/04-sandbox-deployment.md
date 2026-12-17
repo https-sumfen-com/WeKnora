@@ -21,6 +21,8 @@
 
 Docker 后端默认关闭。系统管理员在「系统设置 → 网络安全」启用；尚未落库时可由 `WEKNORA_SANDBOX_DOCKER_ENABLED=true` 回退。关闭后仍可查看和删除已有配置，但不会新建会话容器。
 
+生物所 Nomad 环境使用仓库 `deploy/sws/` 下的非敏感发布配置和 `scripts/sws/weknora-release-preflight.py`。重建 Job 时必须恢复只读 TLS 卷和 app 环境变量；这些配置不随镜像标签自动更新，也不能通过把证书打进镜像来替代。
+
 一个配置连接一个 daemon，一个会话使用一个长驻容器。没有跨主机调度；不同 app 副本若连接各自独立的本机 daemon，不能假定会共享容器和技能快照。
 
 | 配置 | 默认值或要求 |

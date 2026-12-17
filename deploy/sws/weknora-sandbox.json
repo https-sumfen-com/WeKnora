@@ -1,0 +1,20 @@
+{
+  "app_job": "weknora-app",
+  "frontend_job": "weknora-frontend",
+  "migration": 138,
+  "app_env": {
+    "WEKNORA_SANDBOX_DOCKER_ENABLED": "true",
+    "WEKNORA_PLATFORM_SANDBOX_TLS_DIR": "/run/weknora-platform-sandbox/platform-sandbox-tls-20261208",
+    "WEKNORA_PERSONAL_SKILL_RUNTIME_ENABLED": "true",
+    "WEKNORA_PERSONAL_SKILL_BUILD_ENABLED": "true",
+    "WEKNORA_PERSONAL_SKILL_INSTALL_ENABLED": "true",
+    "WEKNORA_PERSONAL_SKILL_STORE_DIR": "/app/config/personal-skill-store-20261209",
+    "WEKNORA_PERSONAL_SKILL_BASE_IMAGE": "172.16.1.122/weknora/weknora-sandbox@sha256:a731f1645d95a2ea0422352123311d21fc2233277e45c05076009bb38275dd70"
+  },
+  "tls_mount": {
+    "Volume": "weknora-config",
+    "Destination": "/run/weknora-platform-sandbox",
+    "ReadOnly": true,
+    "PropagationMode": "private"
+  }
+}
