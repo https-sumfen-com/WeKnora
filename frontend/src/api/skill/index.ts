@@ -54,9 +54,10 @@ export interface AgentScope {
 // Pass the agent for a shared one: its skills are installed on a sandbox config
 // in the OWNER's workspace, so looking them up in the caller's returns nothing.
 // The backend then reads the config off that agent and ignores sandboxConfigId.
-export function listSkills(sandboxConfigId?: string, agent?: AgentScope) {
+export function listSkills(sandboxConfigId?: string, agent?: AgentScope, sessionId?: string) {
   const params: Record<string, string> = {};
   if (sandboxConfigId) params.sandbox_config_id = sandboxConfigId;
+  if (sessionId) params.session_id = sessionId;
   if (agent?.agentId && agent?.sourceTenantId) {
     params.agent_id = agent.agentId;
     params.agent_source_tenant_id = String(agent.sourceTenantId);

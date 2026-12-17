@@ -17,14 +17,29 @@ func (m *Manager) PrepareShellEnvironment(ctx context.Context, sessionID, skillN
 	if m == nil || !m.enabled || !m.isSkillAllowed(skillName) {
 		return "", nil, fmt.Errorf("skill %q is not available to this agent", skillName)
 	}
-	dir, ok := m.SandboxSkillDir(skillName)
-	if !ok {
+	var dir string
+	personal := false
+	validateInstalled := false
+	if prepared, ok := m.resolveSource(skillName).(interface {
+		PrepareSkill(context.Context, string, string) (string, error)
+	}); ok {
+		personal, validateInstalled = true, true
+		var err error
+		dir, err = prepared.PrepareSkill(ctx, sessionID, skillName)
+		if err != nil {
+			return "", nil, err
+		}
+	} else if installed, ok := m.SandboxSkillDir(skillName); !ok {
 		var err error
 		dir, err = m.stageShellSkill(ctx, sessionID, skillName)
 		if err != nil {
 			return "", nil, err
 		}
-	} else if _, valid := sandbox.ValidatedSkillDirUnder(m.installedSkillsRoot(), dir); !valid {
+	} else {
+		dir = installed
+		validateInstalled = true
+	}
+	if _, valid := sandbox.ValidatedSkillDirUnder(m.installedSkillsRoot(), dir); !valid && validateInstalled {
 		return "", nil, fmt.Errorf("invalid installed directory for skill %q", skillName)
 	}
 	runtimeEnv := make(map[string]string, len(env)+6)
@@ -54,6 +69,11 @@ func (m *Manager) PrepareShellEnvironment(ctx context.Context, sessionID, skillN
 	// child non-login shell so leading assignments and arbitrary shell grammar
 	// keep their original meaning and cannot consume the setup prefix.
 	prefix := sandbox.SkillCommandPath(dir)
+	// A personal Node runtime lives in the immutable private artifact, not
+	// the shared image. This directory is harmless when absent on old skills.
+	if personal {
+		prefix = dir + "/.weknora/runtime/bin:" + prefix
+	}
 	wrapped := "export PATH=" + sandbox.ShellQuote(prefix) + ":\"$PATH\"; exec /bin/bash --noprofile --norc -c " + sandbox.ShellQuote(command)
 	return wrapped, runtimeEnv, nil
 }

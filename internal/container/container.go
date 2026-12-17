@@ -101,6 +101,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/router"
 	"github.com/Tencent/WeKnora/internal/sandbox"
 	"github.com/Tencent/WeKnora/internal/sandbox/admission"
+	"github.com/Tencent/WeKnora/internal/skillbundle"
 	"github.com/Tencent/WeKnora/internal/storageallowlist"
 	"github.com/Tencent/WeKnora/internal/stream"
 	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
@@ -192,7 +193,11 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewCredentialVaultRepository))
 	must(container.Provide(repository.NewAgentRunSuspensionRepository))
 	must(container.Provide(repository.NewMCPOAuthRepository))
-	must(container.Provide(repository.NewTenantSandboxConfigRepository))
+	must(container.Provide(func() (skillbundle.Policy, error) { return skillbundle.LoadPolicy(os.Getenv) }))
+	must(container.Provide(func(db *gorm.DB, policy skillbundle.Policy) repository.TenantSandboxConfigRepository {
+		return repository.NewTenantSandboxConfigRepositoryWithPersonalBundles(db, policy.RuntimeEnabled)
+	}))
+	must(container.Provide(newPersonalSkillServices))
 	must(container.Provide(repository.NewTenantSkillRepository))
 	must(container.Provide(repository.NewCustomAgentRepository))
 	must(container.Provide(repository.NewOrganizationRepository))
@@ -734,6 +739,13 @@ func BuildContainer(container *dig.Container) *dig.Container {
 			s.SetSecretHandles(handles)
 		}
 	}))
+	must(container.Invoke(func(agents interfaces.AgentService, personal *personalSkillServices) {
+		if target, ok := agents.(interface {
+			WithPersonalSkillRuntime(*service.PersonalSkillRuntime)
+		}); ok {
+			target.WithPersonalSkillRuntime(personal.runtime)
+		}
+	}))
 	must(container.Invoke(func(
 		sessions *session.Handler, mcp *handler.MCPServiceHandler,
 		broker *hitl.Broker, runs *service.SuspendedRunService, rewind *service.SessionRewindService,
@@ -786,7 +798,9 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewStorageBackendHandler))
 	must(container.Provide(handler.NewCustomAgentHandler))
 	must(container.Provide(handler.NewUserResourceFavoriteHandler))
-	must(container.Provide(handler.NewPersonalMarketplaceHandler))
+	must(container.Provide(func(db *gorm.DB, manager *mcp.MCPManager, personal *personalSkillServices) *handler.PersonalMarketplaceHandler {
+		return handler.NewPersonalMarketplaceHandler(db, manager).WithBundleInstaller(personal.installer)
+	}))
 	must(container.Provide(func(
 		s *service.TenantSkillService, agents interfaces.AgentShareService,
 	) *handler.SkillHandler {
@@ -828,6 +842,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	// persistence succeeded immediately before trigger enqueue failed). Re-arm
 	// them only after the matching handlers are ready.
 	must(container.Invoke(recoverPendingWikiTasks))
+	must(container.Invoke(startPersonalSkillWorkers))
 
 	// BrowserSkill is registered when its manager is constructed, which is
 	// early, so reverse-order cleanup would run it last. Force the manager

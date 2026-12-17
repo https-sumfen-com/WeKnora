@@ -8,7 +8,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/service"
 	// Referenced only by the @Failure annotations (errors.AppError); swag
 	// resolves annotation types through the file's imports.
-	_ "github.com/Tencent/WeKnora/internal/errors"
+	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/gin-gonic/gin"
 )
@@ -115,7 +115,23 @@ func (h *SkillHandler) ListSkills(c *gin.Context) {
 		return
 	}
 
-	rows := h.usableSkills.ListUsableSkills(c.Request.Context(), tenantID, configID)
+	var rows []*types.TenantSkillEntity
+	if sessionID := c.Query("session_id"); sessionID != "" {
+		reader, ok := h.usableSkills.(interface {
+			ListUsableSkillsForSession(context.Context, uint64, string, string) ([]*types.TenantSkillEntity, error)
+		})
+		if !ok {
+			_ = c.Error(apperrors.NewServiceUnavailableError("会话技能列表暂不可用"))
+			return
+		}
+		rows, err = reader.ListUsableSkillsForSession(c.Request.Context(), tenantID, configID, sessionID)
+		if err != nil {
+			_ = c.Error(err)
+			return
+		}
+	} else {
+		rows = h.usableSkills.ListUsableSkills(c.Request.Context(), tenantID, configID)
+	}
 	response := make([]SkillInfoResponse, 0, len(rows))
 	for _, row := range rows {
 		if row == nil {

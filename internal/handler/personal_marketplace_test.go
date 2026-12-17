@@ -35,6 +35,12 @@ func personalMarketplaceRequest(h *PersonalMarketplaceHandler, owner, method, pa
 	r.GET("/personal", h.List)
 	r.POST("/personal/:kind/:id", h.Install)
 	r.DELETE("/personal/:kind/:id", h.Uninstall)
+	r.GET("/personal/:kind/:id/definition", h.InstructionDefinition)
+	r.GET("/tasks/:task_id", h.BundleTask)
+	r.POST("/tasks/:task_id/cancel", h.CancelBundleTask)
+	r.POST("/tasks/:task_id/retry", h.RetryBundleTask)
+	r.GET("/versions/:version_id/files", h.BundleFiles)
+	r.GET("/versions/:version_id/file", h.BundleFile)
 	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(7))
 	if owner != "" {
 		ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalWebUser, ID: owner})
@@ -76,6 +82,26 @@ func TestPersonalMarketplaceRejectsUntrustedIdentityAndConfiguration(t *testing.
 	require.Equal(t, http.StatusBadRequest, response.Code)
 	response = personalMarketplaceRequest(h, "a", http.MethodPost, "/personal/skill/crop-calendar-planner", `{} {"owner_user_id":"b"}`)
 	require.Equal(t, http.StatusBadRequest, response.Code)
+}
+
+func TestPersonalMarketplaceRejectsCustomSourcesEvenWhenAlreadyInstalled(t *testing.T) {
+	h, _ := personalMarketplaceTestHandler(t)
+	path := "/personal/skill/crop-calendar-planner"
+	response := personalMarketplaceRequest(h, "a", http.MethodPost, path, `{}`)
+	require.Equal(t, http.StatusCreated, response.Code, response.Body.String())
+	for _, body := range []string{
+		`{"bundle_url":"https://untrusted.example/skill.zip"}`,
+		`{"archive_base64":"user-provided"}`,
+		`{"owner_user_id":"b"}`,
+		`{"sandbox_config_ids":["shared"]}`,
+		`{"inputs":{"bundle_url":"https://untrusted.example/skill.zip"}}`,
+		`{} {"archive_base64":"user-provided"}`,
+	} {
+		response = personalMarketplaceRequest(h, "a", http.MethodPost, path, body)
+		require.Equal(t, http.StatusBadRequest, response.Code, body)
+	}
+	response = personalMarketplaceRequest(h, "a", http.MethodPost, path, `{}`)
+	require.Equal(t, http.StatusOK, response.Code, "valid repeated installs remain idempotent")
 }
 
 func TestPersonalMarketplaceRejectsUnsupportedOrUnsafeConnectorsWithoutPartialWrites(t *testing.T) {

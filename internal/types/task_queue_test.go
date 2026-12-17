@@ -9,11 +9,12 @@ func TestQueueDefinitionsAreUniqueAndConsumable(t *testing.T) {
 	}
 
 	validPools := map[string]bool{
-		WorkerPoolCore:        true,
-		WorkerPoolPostProcess: true,
-		WorkerPoolEnrichment:  true,
-		WorkerPoolMaintenance: true,
-		WorkerPoolWiki:        true,
+		WorkerPoolCore:           true,
+		WorkerPoolPostProcess:    true,
+		WorkerPoolEnrichment:     true,
+		WorkerPoolMaintenance:    true,
+		WorkerPoolWiki:           true,
+		WorkerPoolPersonalSkills: true,
 	}
 	seen := make(map[string]bool, len(definitions))
 	seenTaskTypes := make(map[string]string)

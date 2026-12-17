@@ -1,0 +1,234 @@
+{
+  "commit": "ef7fa4fbdb337c5f88f4d9d5a4b2d6a516e58ad5",
+  "normalization": "UTF-8 LF",
+  "files": [
+    {
+      "path": "cmd/skill-proxy/main.go",
+      "sha256": "ff706f23fa92ef852ac8cda20cfb9eb183757ef9ef7ad8bf15172567bc38c6df"
+    },
+    {
+      "path": "internal/agent/skills/shell_environment.go",
+      "sha256": "1267732bece45f979a2517fad0df463414090d9c2fba6a6f8b2dd38b39dcb780"
+    },
+    {
+      "path": "internal/application/repository/personal_marketplace.go",
+      "sha256": "a71e7ee74fddbcc67f86c98df56836bc9e4579e199b811a14fcd0c1d3bcf806d"
+    },
+    {
+      "path": "internal/application/repository/personal_skill_build.go",
+      "sha256": "120531b050d29d362e9b6b276136324a61457a034cd11fb9242b925eabe850e9"
+    },
+    {
+      "path": "internal/application/repository/personal_skill_bundle.go",
+      "sha256": "10fc17683d0bf69f6d789682737d200cd406590dcd82e443dd2a13ec56766e49"
+    },
+    {
+      "path": "internal/application/repository/personal_skill_gc.go",
+      "sha256": "42e3fff3d927a610017e2950b5769a6ee0b17968f7d83d125e52dc3b281e5b99"
+    },
+    {
+      "path": "internal/application/repository/tenant_sandbox_config.go",
+      "sha256": "3897d4def887eb25063af31b01766dd2ab2b81072213dc42db23d5c78b3f5086"
+    },
+    {
+      "path": "internal/application/service/agent_service.go",
+      "sha256": "3b4f80ef2248c8d5c866ab0244f7e231767b57c330924db391ead6225207b558"
+    },
+    {
+      "path": "internal/application/service/personal_skill_builder.go",
+      "sha256": "c6c8e25a07bf025232da30285e4cc942f6ff030b546406e641cfee5b661be94b"
+    },
+    {
+      "path": "internal/application/service/personal_skill_install.go",
+      "sha256": "c6535d7f405459b95cc7968ab9467c02405e0527b22813a8c0ed42f063311329"
+    },
+    {
+      "path": "internal/application/service/personal_skill_python.go",
+      "sha256": "ecbc6ab2f379ab3836cebec87070b7686176190325fd4a4225f26fb492d48e67"
+    },
+    {
+      "path": "internal/application/service/personal_skill_runtime.go",
+      "sha256": "89086b6cd010537abc55265c5b4787dbd8e6cded8efa103f61030c3a0bd11845"
+    },
+    {
+      "path": "internal/application/service/personal_skill_worker.go",
+      "sha256": "ccc41f4efa26e187b82b8727e0241ebfc777f2f222090e87d8528d4a1a4a8123"
+    },
+    {
+      "path": "internal/application/service/sandboxalloc/service.go",
+      "sha256": "9b7d39fcf8fc8f4707d32e65bca0db3856c3ede0468c2ac358ee6ba5e98de900"
+    },
+    {
+      "path": "internal/application/service/tenant_skill_admin.go",
+      "sha256": "e735a32594fe723dcd0b634e0d45e65a513c5f9d097e25374f79b22131ca6875"
+    },
+    {
+      "path": "internal/application/service/tenant_skill_effective.go",
+      "sha256": "685dbbc6dfa44d015c81750b114a9254351b44274f3cdec459c6d1fd8814f447"
+    },
+    {
+      "path": "internal/container/container.go",
+      "sha256": "c6b616a940476b80fc01506ed8f1e70e1928266b859d11640184e674580009a2"
+    },
+    {
+      "path": "internal/container/personal_skills.go",
+      "sha256": "e104f03b58924de16f728967a99d2955b30f7e1d18e7d4fadf5a36fe394d97aa"
+    },
+    {
+      "path": "internal/container/sandbox.go",
+      "sha256": "f34e8725f0021b39aabb1ceb13a5033fd2ec522a4ce280306034a9312dd0fd08"
+    },
+    {
+      "path": "internal/handler/custom_marketplace.go",
+      "sha256": "77ab1efd83fe1b696bf878a4cbf969310f15caab1b7de68da9ae782bc055b5ac"
+    },
+    {
+      "path": "internal/handler/personal_marketplace.go",
+      "sha256": "0f71b9e031d74f85aa177bf3568d7b4f7adb1e8ba125315b32a7ee204bb21e6a"
+    },
+    {
+      "path": "internal/handler/skill_handler.go",
+      "sha256": "b78dbf27846c3b05c83cc55e58bf24d79fabcf411878cb608b73a5044158c495"
+    },
+    {
+      "path": "internal/router/router.go",
+      "sha256": "99a9051c01f9f7c903fc14c62ebffa766c33dae04f7b597f200f344de0536b4c"
+    },
+    {
+      "path": "internal/sandbox/docker_remote_client.go",
+      "sha256": "ce8baaee6e83b544f57b82de4756eda5c1a0c91727dcb300d86cf2066f0f61c7"
+    },
+    {
+      "path": "internal/sandbox/docker_terminal.go",
+      "sha256": "33e03cd698af7f9ab4a985c9ed981569f20324168fe58fec826c386dbca99306"
+    },
+    {
+      "path": "internal/sandbox/personal_build.go",
+      "sha256": "bb88433f767c32a0910254a6a9c55c762718810fab94a82834489a63b80e7c79"
+    },
+    {
+      "path": "internal/sandbox/personal_restore.py",
+      "sha256": "8780e7a60b648c8d648f0d150bce63466289dbfdd1daade4d1fdd9cb6b2273c0"
+    },
+    {
+      "path": "internal/sandbox/personal_runtime.go",
+      "sha256": "20e4817817a690a82464be4e5d1d32fd3048e007baf8b41a6549e832a4060c08"
+    },
+    {
+      "path": "internal/sandbox/platform_docker_client.go",
+      "sha256": "df97761ce165c2a9be5348f73d4ef3732068a20123968ebec56dae957db1e991"
+    },
+    {
+      "path": "internal/sandbox/sandbox.go",
+      "sha256": "c7b876174e84408e9e917c7ed8a5c976a3fcb349bf7a89e3c1bf8bce8510f26f"
+    },
+    {
+      "path": "internal/skillbridge/fetch.go",
+      "sha256": "5ef01bdfe09f2e02d70d5ae8aad80d464d3c3db6f88708b8d7894be8f87fa348"
+    },
+    {
+      "path": "internal/skillbridge/node_lock.go",
+      "sha256": "1e16300df8aaf2f45afdbac94f5071658fcabc5969a2a12843217c29a126d1c5"
+    },
+    {
+      "path": "internal/skillbridge/node_runtime.go",
+      "sha256": "ca96830aa113ac5b006303309976eb1837e7c15eb0904a0a5aa702ce4810042b"
+    },
+    {
+      "path": "internal/skillbridge/python_sources.go",
+      "sha256": "19ec09fa355e3167b761de5077270872bfce72d297eec5d3d5e60981b09b1654"
+    },
+    {
+      "path": "internal/skillbridge/python_sources.py",
+      "sha256": "fd88b6f463ba91b6fc2db11d904400439c4df3cf95f43f8e2296d2c3b2ea487a"
+    },
+    {
+      "path": "internal/skillbridge/wire.go",
+      "sha256": "dff700ced6859105a07474ec3117b3ff20e9242febe360957bc511fab242b4d4"
+    },
+    {
+      "path": "internal/skillbundle/bundle.go",
+      "sha256": "b62cd4a814d52287c8380e4d53906a17e6e29290c87fa2015b5863ab8b4c44f7"
+    },
+    {
+      "path": "internal/skillbundle/declarations.go",
+      "sha256": "3b7305e6816a7f798846380b10f1a7bda51e2877b2cc84131d7f52687e3698ee"
+    },
+    {
+      "path": "internal/skillbundle/finalize.go",
+      "sha256": "c7dbd8fa5cf056abbbb7810fe8e260671a9f4d695b794da416d9347787201953"
+    },
+    {
+      "path": "internal/skillbundle/policy.go",
+      "sha256": "495e8201c853bb5aa5a39b00a8a804b0e485ad2078381e96e3ecb4cbc625cbe0"
+    },
+    {
+      "path": "internal/skillbundle/prepared.go",
+      "sha256": "536bc1c8376ee088d0f45fe4a10d79df1ef701ddb85d90e5b310adc410293a80"
+    },
+    {
+      "path": "internal/skillbundle/published.go",
+      "sha256": "54cb6240c10f0b80505420aafb292f89668eaf2690e8ea703a435ab501ffddd3"
+    },
+    {
+      "path": "internal/skillbundle/snapshot_reader.go",
+      "sha256": "3144a1cacd04e9330ecf5a8c8425fce10cf80888044ff274abe0b55882ab5b3b"
+    },
+    {
+      "path": "internal/skillbundle/source_gc.go",
+      "sha256": "8f627b68b2313bfba127a492db7fd3bab30e854e55c8a5632ec1c4adb4b515cb"
+    },
+    {
+      "path": "internal/skillbundle/source_lease.go",
+      "sha256": "a44f5f20306eec7097ffadc232b30e9121399f0e1e6c88b9873518ad7f63dfe7"
+    },
+    {
+      "path": "internal/skillbundle/staging.go",
+      "sha256": "da47e37417738f988f9f1ebc7569056377c000322fdebcec1406ef67722cdd0d"
+    },
+    {
+      "path": "internal/skillbundle/store_lock_unix.go",
+      "sha256": "01c2c8facd361e33435b5ab55b95d0a7acb16bfc1aabb6521b839a495707a4d1"
+    },
+    {
+      "path": "internal/skillbundle/store_lock_windows.go",
+      "sha256": "81996a75a7398751ebf2832c498b473c2769eb97f055a23d6d4b351389c592e3"
+    },
+    {
+      "path": "internal/skillbundle/store.go",
+      "sha256": "f5dc431a76bf078950f69ede6954e5f317f198f28ce9e68799a67a10bde51d05"
+    },
+    {
+      "path": "internal/types/personal_marketplace.go",
+      "sha256": "90d8f271780e39163414e145c16a08f39bf94dfb07fc261d3efad1144870533e"
+    },
+    {
+      "path": "internal/types/personal_skill_bundle.go",
+      "sha256": "d03f2bfa0a7174fd4b3eb6686de5692a43bba5c75d7aa73c5287b362d420a553"
+    },
+    {
+      "path": "internal/types/task.go",
+      "sha256": "cabd2bd8f41836b4a6218d049118971d0ab1348dab1fe92edd95475a606734c3"
+    },
+    {
+      "path": "internal/types/tenant_skill.go",
+      "sha256": "fc59fcbc9aaad0ba3705846d7be3d69a4a4163caf64a503ce1bc7c8a5eb06a99"
+    },
+    {
+      "path": "migrations/sqlite/000054_personal_skill_bundles.down.sql",
+      "sha256": "b380840412fa74498b7889977032ee227b3f1b4a34b41cf0cc506f9e547fe4dc"
+    },
+    {
+      "path": "migrations/sqlite/000054_personal_skill_bundles.up.sql",
+      "sha256": "6419d50070251c4d8619a6910bd246cf23ffc0e0a072b794fc2bd096517f45d5"
+    },
+    {
+      "path": "migrations/versioned/000138_personal_skill_bundles.down.sql",
+      "sha256": "376b264d055ef72491e03c89395fb0af1236af64f4f189157432ceb24b9dd7c0"
+    },
+    {
+      "path": "migrations/versioned/000138_personal_skill_bundles.up.sql",
+      "sha256": "e75d7e1e94563b50694c9cd977f14d0467c41017171a449ee6ce2ae50b5096d5"
+    }
+  ]
+}

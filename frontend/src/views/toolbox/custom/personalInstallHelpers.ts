@@ -1,6 +1,28 @@
 import type { PersonalMarketplaceInstall } from '@/api/personal-marketplace'
 import type { MarketplaceMCPItem, MarketplaceSkillItem } from './marketplaceApi'
 
+export function personalSkillBusy(row: PersonalMarketplaceInstall): boolean {
+  return Boolean(row.build_task && ['queued', 'validating', 'resolving', 'building', 'verifying'].includes(row.build_task.status))
+}
+
+export function personalSkillUsable(row: PersonalMarketplaceInstall): boolean {
+  return row.kind !== 'skill' || !row.skill_bundle || Boolean(row.active_version_id)
+}
+
+export function personalSkillStatus(row: PersonalMarketplaceInstall, zh: boolean): string {
+  const stage = row.build_task?.status
+  const labels = zh
+    ? {queued: '排队中', validating: '校验包', resolving: '下载依赖', building: '断网安装', verifying: '验证制品', ready: '可使用', failed: '安装失败', cancelled: '已取消'}
+    : {queued: 'Queued', validating: 'Validating', resolving: 'Downloading', building: 'Offline install', verifying: 'Verifying', ready: 'Ready', failed: 'Failed', cancelled: 'Cancelled'}
+  if (!stage) return zh ? '可使用' : 'Ready'
+  const retained = personalSkillUsable(row) && stage !== 'ready'
+  return labels[stage] + (retained ? (zh ? ' · 原版本可用' : ' · Previous version available') : '')
+}
+
+export function personalPreviewVersion(row: PersonalMarketplaceInstall): string | undefined {
+  return row.active_version_id || row.pending_version_id || row.build_task?.version_id
+}
+
 function normalizeKey(value?: string): string {
   return (value || '').trim().toLowerCase()
 }

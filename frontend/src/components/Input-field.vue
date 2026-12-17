@@ -1685,6 +1685,8 @@ const loadMentionItems = async (q: string, resetIndex = true, append = false) =>
           currentAgentConfig.value?.sandbox_config_id,
         ),
         currentAgentScope.value,
+        false,
+        props.sessionId || undefined,
       );
       if (isStale()) return;
       if (typeof ensureSkillDisplayNames === 'function' && skillDisplayNames.value.size === 0) {
