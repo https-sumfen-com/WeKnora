@@ -58,19 +58,20 @@ func rewriteArtifactReferences(content string, artifacts types.MessageArtifacts)
 		return content
 	}
 	byName := artifactRefByName(artifacts)
-	if len(byName) == 0 {
+	byRemoteImageSource := remoteArtifactImageRefBySource(artifacts)
+	if len(byName) == 0 && len(byRemoteImageSource) == 0 {
 		return content
 	}
 
 	parts := fencedOrInlineCodeRE.Split(content, -1)
 	if len(parts) == 1 {
-		return rewriteArtifactReferencesInSegment(content, byName)
+		return rewriteArtifactReferencesInSegment(content, byName, byRemoteImageSource)
 	}
 	code := fencedOrInlineCodeRE.FindAllString(content, -1)
 	var out strings.Builder
 	out.Grow(len(content))
 	for i, part := range parts {
-		out.WriteString(rewriteArtifactReferencesInSegment(part, byName))
+		out.WriteString(rewriteArtifactReferencesInSegment(part, byName, byRemoteImageSource))
 		if i < len(code) {
 			out.WriteString(code[i])
 		}
@@ -85,7 +86,11 @@ func rewriteArtifactReferences(content string, artifacts types.MessageArtifacts)
 // because skill-generated file names routinely contain both spaces and
 // parentheses (`腾讯控股(00700) 成交量_838ccc.html`). A regex that stops at the
 // first space or paren would capture half the name and never match.
-func rewriteArtifactReferencesInSegment(segment string, byName map[string]string) string {
+func rewriteArtifactReferencesInSegment(
+	segment string,
+	byName map[string]string,
+	byRemoteImageSource map[string]string,
+) string {
 	if segment == "" || !strings.Contains(segment, "](") {
 		return segment
 	}
@@ -109,7 +114,11 @@ func rewriteArtifactReferencesInSegment(segment string, byName map[string]string
 		}
 
 		destination, title := splitDestinationTitle(inner)
-		ref, matched := lookupArtifactRef(destination, byName, markdownImageBefore(segment, closeBracket))
+		isImage := markdownImageBefore(segment, closeBracket)
+		ref, matched := lookupArtifactRef(destination, byName, isImage)
+		if !matched && isImage && len(byRemoteImageSource) > 0 {
+			ref, matched = lookupRemoteImageArtifactRef(destination, byRemoteImageSource)
+		}
 		if !matched {
 			out.WriteString(segment[cursor : end+1])
 			cursor = end + 1
@@ -372,6 +381,72 @@ func artifactReference(artifact types.MessageArtifact) string {
 		return types.BuildResourcePath(handle)
 	}
 	return "sandbox:" + strings.TrimSpace(artifact.FileName)
+}
+
+// inlineImageArtifactTypes mirrors frontend IMAGE_EXTENSIONS so remote MCP
+// image links embedded as `![alt](https://...)` upgrade to durable resource://
+// handles while non-image download hyperlinks stay standard links.
+var inlineImageArtifactTypes = map[string]bool{
+	".png":  true,
+	".jpg":  true,
+	".jpeg": true,
+	".gif":  true,
+	".webp": true,
+	".bmp":  true,
+	".avif": true,
+}
+
+func remoteArtifactImageRefBySource(artifacts types.MessageArtifacts) map[string]string {
+	var bySource map[string]string
+	for _, artifact := range artifacts {
+		if !strings.HasPrefix(artifact.SourcePath, "mcp:") {
+			continue
+		}
+		if !inlineImageArtifactTypes[strings.ToLower(strings.TrimSpace(artifact.FileType))] {
+			continue
+		}
+		key := strings.TrimPrefix(artifact.SourcePath, "mcp:")
+		if key == "" {
+			continue
+		}
+		if bySource == nil {
+			bySource = make(map[string]string)
+		}
+		if _, exists := bySource[key]; !exists {
+			bySource[key] = artifactReference(artifact)
+		}
+	}
+	return bySource
+}
+
+func lookupRemoteImageArtifactRef(destination string, bySource map[string]string) (string, bool) {
+	candidate := strings.TrimSpace(destination)
+	candidate = strings.TrimPrefix(strings.TrimSuffix(candidate, ">"), "<")
+	parsed, err := url.Parse(candidate)
+	if err != nil {
+		return "", false
+	}
+	scheme := strings.ToLower(strings.TrimSpace(parsed.Scheme))
+	if scheme != "http" && scheme != "https" {
+		return "", false
+	}
+	host := strings.ToLower(strings.TrimSpace(parsed.Hostname()))
+	if host == "" {
+		return "", false
+	}
+	port := parsed.Port()
+	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
+		port = ""
+	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	origin := scheme + "://" + host
+	if port != "" {
+		origin += ":" + port
+	}
+	ref, ok := bySource[origin+parsed.EscapedPath()]
+	return ref, ok
 }
 
 // artifactsNewestFirst returns a copy of artifacts in reverse order so the

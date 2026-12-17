@@ -24,6 +24,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"time"
@@ -111,6 +112,9 @@ type ArtifactCollector struct {
 	// fallbackMgr is the deployment-wide SessionBoundManager. Sentinel pins
 	// ("-") resolve to it rather than a per-config manager.
 	fallbackMgr sandbox.Manager
+	// remoteHTTPClient optionally overrides the SSRF-safe HTTP client used by
+	// CollectRemoteWithNotify (primarily for tests).
+	remoteHTTPClient *http.Client
 }
 
 // NewArtifactCollector wires up an ArtifactCollector. Callers keep a single
@@ -156,9 +160,6 @@ func NewArtifactCollectorFromSandboxManager(
 		return nil
 	}
 	source, _ := sandboxMgr.(SandboxArtifactSource)
-	if source == nil && sandboxResolver == nil {
-		return nil
-	}
 	collector := NewArtifactCollector(
 		source,
 		fileService,

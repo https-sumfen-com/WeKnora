@@ -193,7 +193,10 @@ type AgentToolResultData struct {
 	Success    bool                   `json:"success"`
 	Duration   int64                  `json:"duration_ms,omitempty"`
 	Iteration  int                    `json:"iteration"`
-	Data       map[string]interface{} `json:"data,omitempty"` // Structured data from tool result (e.g., display_type, formatted results)
+	Data map[string]interface{} `json:"data,omitempty"` // Structured data from tool result (e.g., display_type, formatted results)
+	// RemoteArtifacts is []types.RemoteArtifactCandidate, kept as interface{}
+	// to avoid importing internal/types from internal/event. Live only.
+	RemoteArtifacts interface{} `json:"-"`
 }
 
 // AgentReferencesData represents knowledge references data
