@@ -1874,6 +1874,17 @@ if (props.embeddedMode) {
     watch(() => assistant.focusRequest, () => {
         inputFieldRef.value?.focusInput?.();
     });
+    watch([() => assistant.prefillMessage, historyLoading], ([msg, pending]) => {
+        if (!msg || pending) return;
+        assistant.takePrefillMessage();
+        inputFieldRef.value?.prefill?.(msg.text);
+        inputFieldRef.value?.focusInput?.();
+    }, { immediate: true });
+    watch([() => messagesList.length, isReplying, () => assistant.hiddenBinding], () => {
+        if (!assistant.hiddenBinding || isReplying.value) return;
+        const latest = [...messagesList].reverse().find((m) => m?.role === 'assistant' && m?.is_completed !== false && typeof m?.content === 'string' && m.content.trim());
+        assistant.setLatestBoundMarkdown(latest ? String(latest.content) : '');
+    }, { immediate: true });
 }
 
 watch(error, (newError) => {

@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowReactive, shallowRef, watch } from 'vue'
 import type { PageContextPayload, PageSelectionPayload } from '@/api/chat/streame'
+import type { HiddenAssistantBinding, HostPageSnapshot } from '@/types/assistantHost'
+import { isEmbeddedAssistantHost } from '@/utils/assistantHostBridge'
 import {
   DEFAULT_ASSISTANT_ACCESS_LEVEL,
   capAssistantAccessLevel,
@@ -211,10 +213,16 @@ export const useAssistantStore = defineStore('assistant', () => {
   const pageTitle = ref('')
   const pageView = ref('')
   const pageSelection = shallowRef<AssistantPageSelection | null>(null)
+  // Embedded host snapshot (business page view summary) and hidden stage-report binding.
+  const hostSnapshot = shallowRef<HostPageSnapshot | null>(null)
+  const hiddenBinding = shallowRef<HiddenAssistantBinding | null>(null)
+  const prefillMessage = shallowRef<{ id: number; text: string } | null>(null)
+  const latestBoundMarkdown = ref('')
+  let prefillSeq = 0
   // Opening another page or dialog brings a dismissed context back: it is new.
-  const attachKey = computed(() => `${contextKey(pageContext.value)}#${pageTitle.value}#${pageView.value}`)
+  const attachKey = computed(() => `${contextKey(pageContext.value)}#${pageTitle.value}#${pageView.value}#${hostSnapshot.value?.page_key || ''}`)
   const contextAttached = computed(() =>
-    (!!pageContext.value || !!pageTitle.value || !!pageView.value) && dismissedKey.value !== attachKey.value)
+    (!!pageContext.value || !!pageTitle.value || !!pageView.value || !!hostSnapshot.value) && dismissedKey.value !== attachKey.value)
 
   // '' leaves the choice to the run: the knowledge base's chat model, then
   // the system default.
@@ -248,7 +256,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     clearActionSuggestions()
     try {
       sessionId.value = sessionStorage.getItem(storageKey(SESSION_KEY_PREFIX)) || ''
-      visible.value = sessionStorage.getItem(storageKey(VISIBLE_KEY_PREFIX)) === '1'
+      visible.value = isEmbeddedAssistantHost() ? false : sessionStorage.getItem(storageKey(VISIBLE_KEY_PREFIX)) === '1'
       modelId.value = localStorage.getItem(storageKey(MODEL_KEY_PREFIX)) || ''
       const level = localStorage.getItem(storageKey(ACCESS_KEY_PREFIX))
       accessLevel.value = isAssistantAccessLevel(level) ? level : DEFAULT_ASSISTANT_ACCESS_LEVEL
@@ -460,6 +468,27 @@ export const useAssistantStore = defineStore('assistant', () => {
   const restorePageContext = () => {
     dismissedKey.value = ''
   }
+  const setHostSnapshot = (snapshot: HostPageSnapshot | null) => {
+    hostSnapshot.value = snapshot
+  }
+  const setHiddenBinding = (binding: HiddenAssistantBinding | null) => {
+    hiddenBinding.value = binding
+    latestBoundMarkdown.value = ''
+  }
+  const setLatestBoundMarkdown = (markdown: string) => {
+    latestBoundMarkdown.value = markdown
+  }
+  const prefill = (text: string, opts?: { newSession?: boolean; binding?: HiddenAssistantBinding | null }) => {
+    if (opts?.newSession) startNewConversation()
+    if (opts?.binding !== undefined) setHiddenBinding(opts.binding)
+    prefillMessage.value = { id: ++prefillSeq, text }
+    focusComposer()
+  }
+  const takePrefillMessage = () => {
+    const current = prefillMessage.value
+    prefillMessage.value = null
+    return current
+  }
 
   return {
     visible,
@@ -484,9 +513,18 @@ export const useAssistantStore = defineStore('assistant', () => {
     pageTitle,
     pageView,
     pageSelection,
+    hostSnapshot,
+    hiddenBinding,
+    latestBoundMarkdown,
+    prefillMessage,
     setPageTitle,
     setPageView,
     setPageSelection,
+    setHostSnapshot,
+    setHiddenBinding,
+    setLatestBoundMarkdown,
+    prefill,
+    takePrefillMessage,
     queuedMessage,
     ask,
     takeQueuedMessage,
