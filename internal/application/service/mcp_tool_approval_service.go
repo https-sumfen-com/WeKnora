@@ -23,6 +23,9 @@ func NewMCPToolApprovalService(
 }
 
 func (s *mcpToolApprovalService) ListByService(ctx context.Context, tenantID uint64, serviceID string) ([]*types.MCPToolApproval, error) {
+	if serviceID == types.BuiltinAgentpMCPServiceID {
+		return nil, nil
+	}
 	svc, err := s.mcpRepo.GetByID(ctx, tenantID, serviceID)
 	if err != nil {
 		return nil, err
@@ -70,16 +73,25 @@ func (s *mcpToolApprovalService) SetEnabled(
 }
 
 func (s *mcpToolApprovalService) IsRequired(ctx context.Context, tenantID uint64, serviceID, toolName string) (bool, error) {
+	if serviceID == types.BuiltinAgentpMCPServiceID {
+		return false, nil
+	}
 	return s.repo.IsRequired(ctx, tenantID, serviceID, toolName)
 }
 
 func (s *mcpToolApprovalService) IsEnabled(ctx context.Context, tenantID uint64, serviceID, toolName string) (bool, error) {
+	if serviceID == types.BuiltinAgentpMCPServiceID {
+		return true, nil
+	}
 	return s.repo.IsEnabled(ctx, tenantID, serviceID, toolName)
 }
 
 func (s *mcpToolApprovalService) Policy(
 	ctx context.Context, tenantID uint64, serviceID, toolName string,
 ) (*types.MCPToolApproval, error) {
+	if serviceID == types.BuiltinAgentpMCPServiceID {
+		return nil, nil
+	}
 	return s.repo.Get(ctx, tenantID, serviceID, toolName)
 }
 
@@ -88,6 +100,9 @@ func (s *mcpToolApprovalService) Policy(
 func (s *mcpToolApprovalService) ObserveRisk(
 	ctx context.Context, tenantID uint64, serviceID, toolName string, risk string,
 ) error {
+	if serviceID == types.BuiltinAgentpMCPServiceID {
+		return nil
+	}
 	if !policy.Risk(risk).Valid() {
 		return fmt.Errorf("%w: unknown risk %q", types.ErrInvalidMCPToolPolicy, risk)
 	}

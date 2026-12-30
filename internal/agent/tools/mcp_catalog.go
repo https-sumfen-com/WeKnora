@@ -331,7 +331,7 @@ func (c *MCPCatalog) visibleTools(ctx context.Context, id string, tools []*MCPTo
 	}
 	visible := make([]*MCPTool, 0, len(tools))
 	for _, tool := range tools {
-		if policies[tool.mcpTool.Name] && offered(tool) {
+		if policies[tool.mcpTool.Name] && offered(tool) && types.AgentpToolAllowed(ctx, id, tool.mcpTool.Name) {
 			visible = append(visible, tool)
 		}
 	}

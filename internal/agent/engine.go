@@ -258,6 +258,19 @@ func (e *AgentEngine) SetRunNote(note string) {
 	e.runNote = strings.TrimSpace(note)
 }
 
+// AppendRunNote appends an extra note without overwriting an existing runNote.
+func (e *AgentEngine) AppendRunNote(note string) {
+	note = strings.TrimSpace(note)
+	if note == "" {
+		return
+	}
+	if e.runNote == "" {
+		e.runNote = note
+		return
+	}
+	e.runNote += "\n\n" + note
+}
+
 // SetMemoryPrompt supplies the long-term memory envelope for this run. Empty
 // input leaves the system prompt untouched.
 func (e *AgentEngine) SetMemoryPrompt(prompt string) {

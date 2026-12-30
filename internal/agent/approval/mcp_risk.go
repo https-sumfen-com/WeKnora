@@ -55,6 +55,9 @@ func PendingDowngrade(row *types.MCPToolApproval, declared policy.Risk) bool {
 // workspace marked it as always requiring approval.
 func (g *Gate) Action(ctx context.Context, tenantID uint64, serviceID string, tool *types.MCPTool) policy.Action {
 	declared := DeclaredRisk(tool)
+	if tool != nil && types.AgentpForceApproval(serviceID, tool.Name) {
+		return policy.Action{Risk: policy.RiskWrite, Always: true}
+	}
 	if g == nil || g.checker == nil || tenantID == 0 || serviceID == "" || tool == nil || tool.Name == "" {
 		return policy.Action{Risk: declared}
 	}

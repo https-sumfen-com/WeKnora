@@ -754,6 +754,7 @@ func writePageContext(sb *strings.Builder, page *PageContextInfo) {
 			escapeXMLAttr(svc.ID), escapeXMLAttr(svc.Name), escapeXMLAttr(svc.Transport), svc.Enabled)
 	}
 	writePageContextMessage(sb, page.Message)
+	writeHostSnapshot(sb, page.HostSnapshot)
 	if page.View != "" {
 		fmt.Fprintf(sb, "    <open_view title=\"%s\" />\n", escapeXMLAttr(page.View))
 	}

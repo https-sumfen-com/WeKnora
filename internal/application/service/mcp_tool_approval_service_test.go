@@ -149,3 +149,43 @@ func TestMCPToolApprovalServiceRejectsUnknownRisk(t *testing.T) {
 	})
 	require.Error(t, err, "the observed risk is not editable")
 }
+
+func TestMCPToolApprovalServiceBuiltinAgentpVirtualService(t *testing.T) {
+	svc, _ := newMCPToolApprovalServiceForTest(t)
+	ctx := context.Background()
+	id := types.BuiltinAgentpMCPServiceID
+
+	rows, err := svc.ListByService(ctx, 1, id)
+	require.NoError(t, err)
+	require.Nil(t, rows)
+
+	enabled, err := svc.IsEnabled(ctx, 1, id, "get_team_badges")
+	require.NoError(t, err)
+	require.True(t, enabled)
+
+	required, err := svc.IsRequired(ctx, 1, id, "get_team_badges")
+	require.NoError(t, err)
+	require.False(t, required)
+
+	row, err := svc.Policy(ctx, 1, id, "get_team_badges")
+	require.NoError(t, err)
+	require.Nil(t, row)
+
+	require.NoError(t, svc.ObserveRisk(ctx, 1, id, "create_stage_summary", "write"))
+
+	gate := approval.NewGate(nil, &approval.Adapter{Svc: svc}, nil)
+	policies, err := gate.EnabledTools(ctx, 1, id, []string{"get_team_badges", "create_stage_summary"})
+	require.NoError(t, err)
+	require.True(t, policies["get_team_badges"])
+	require.True(t, policies["create_stage_summary"])
+
+	readOnly := true
+	writeHint := false
+	risks, err := gate.ToolRisks(ctx, 1, id, []*types.MCPTool{
+		{Name: "get_team_badges", Annotations: &types.MCPToolAnnotations{ReadOnlyHint: &readOnly}},
+		{Name: "create_stage_summary", Annotations: &types.MCPToolAnnotations{ReadOnlyHint: &writeHint}},
+	})
+	require.NoError(t, err)
+	require.Equal(t, "read", string(risks["get_team_badges"]))
+	require.Equal(t, "write", string(risks["create_stage_summary"]))
+}
