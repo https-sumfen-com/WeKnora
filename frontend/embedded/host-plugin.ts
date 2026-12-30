@@ -52,7 +52,7 @@ export function weknoraHostPlugin() {
           await ensure()
           const path = resolve(output, '.' + decodeURIComponent((req.url || '/').split('?')[0]))
           if (!path.startsWith(output + sep) || !(await stat(path)).isFile()) return next()
-          const mime: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.woff2': 'font/woff2' }
+          const mime: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.wasm': 'application/wasm', '.woff2': 'font/woff2' }
           res.setHeader('Content-Type', mime[extname(path)] || 'application/octet-stream')
           res.setHeader('Cache-Control', 'no-cache')
           res.end(await readFile(path))

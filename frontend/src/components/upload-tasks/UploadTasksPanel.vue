@@ -3,7 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { useAssistantStore } from '@/stores/assistant'
 import { useUploadTasksStore, type UploadBatch } from '@/stores/uploadTasks'
+import { isEmbeddedAssistantHost } from '@/utils/assistantHostBridge'
 import {
   estimateRate,
   estimateRemainingSeconds,
@@ -22,8 +24,12 @@ const AUTO_DISMISS_MS = 6000
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
+const assistant = useAssistantStore()
 const store = useUploadTasksStore()
 const { items, batches, summary, visible, collapsed } = storeToRefs(store)
+const hasBottomRightLauncher = computed(
+  () => !assistant.visible && (isEmbeddedAssistantHost() || assistant.entry === 'launcher'),
+)
 
 const hovering = ref(false)
 const filter = ref<'all' | 'issues'>('all')
@@ -228,6 +234,7 @@ onBeforeUnmount(() => {
     <section
       v-if="visible && items.length > 0"
       class="upload-tasks-panel"
+      :class="{ 'has-assistant-launcher': hasBottomRightLauncher }"
       role="region"
       :aria-label="t('uploadTasks.panelLabel')"
       @mouseenter="hovering = true"
@@ -383,10 +390,21 @@ onBeforeUnmount(() => {
   background: var(--td-bg-color-container);
   box-shadow: var(--td-shadow-2);
   font-family: var(--app-font-family);
+  transition: bottom var(--app-motion-base) ease;
+
+  &.has-assistant-launcher {
+    bottom: 98px;
+    max-height: calc(100vh - 122px);
+  }
 
   @media (max-width: 640px) {
     right: var(--app-space-4);
     bottom: var(--app-space-4);
+
+    &.has-assistant-launcher {
+      bottom: 98px;
+      max-height: calc(100vh - 114px);
+    }
   }
 }
 
@@ -707,10 +725,12 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .upload-tasks-panel,
   .bar-segment.is-active {
     animation: none;
   }
 
+  .upload-tasks-panel,
   .upload-tasks-panel-enter-active,
   .upload-tasks-panel-leave-active,
   .bar-segment {
