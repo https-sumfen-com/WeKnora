@@ -19,7 +19,19 @@
   min-height: 0;
 }
 
+.weknora-scope.weknora-assistant-host {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+
 .weknora-scope#weknora-overlays {
   position: relative;
   z-index: 2000;
+}
+
+.weknora-scope#weknora-assistant-overlays {
+  position: relative;
+  /* Above normal page chrome (<=1400), below host modal dialogs (2350/2400/2500/2600). */
+  z-index: 2300;
 }

@@ -1,9 +1,9 @@
 <template>
   <!-- Floating panels must escape the app root's stacking context to sit above body-attached drawers. -->
-  <Teleport to="body" :disabled="effectiveLayout === 'docked'">
+  <Teleport :to="overlayTarget" :disabled="effectiveLayout === 'docked'">
   <!-- Hidden with a class, not v-if, so a reply keeps streaming while closed. -->
   <aside ref="panelElement" class="assistant-panel"
-    :class="[`is-${effectiveLayout}`, { 'is-open': assistant.visible, 'is-resizing': resizing, 'is-dragging': dragging }]"
+    :class="[`is-${effectiveLayout}`, { 'is-open': assistant.visible, 'is-resizing': resizing, 'is-dragging': dragging, 'is-embedded-host': embeddedHost }]"
     :style="[{ width: `${panelWidth}px` }, effectiveLayout === 'floating' ? positionStyle : {}]" role="complementary" :aria-label="assistantName"
     :aria-hidden="!assistant.visible">
     <PanelResizeHandle edge="left" :label="t('assistant.resize')" :value="panelWidth"
@@ -160,6 +160,13 @@
           </div>
         </div>
       </div>
+      <StageReportActionBar
+        v-if="assistant.hiddenBinding && assistant.latestBoundMarkdown"
+        :binding="assistant.hiddenBinding"
+        :latest-markdown="assistant.latestBoundMarkdown"
+        @revise="assistant.focusComposer()"
+        @discarded="assistant.setHiddenBinding(null)"
+      />
     </div>
   </aside>
   </Teleport>
@@ -180,6 +187,12 @@ import ResourceIcon from '@/components/icons/ResourceIcon.vue'
 import AssistantContextMenu from './AssistantContextMenu.vue'
 import AssistantSelectionChip from './AssistantSelectionChip.vue'
 import AssistantAccessPicker from './AssistantAccessPicker.vue'
+import StageReportActionBar from './StageReportActionBar.vue'
+import {
+  getAssistantOverlayTarget,
+  isEmbeddedAssistantHost,
+  notifyAssistantLayoutChange,
+} from '@/utils/assistantHostBridge'
 import { createSessions, getSessionsList, getSession, type SessionSummary } from '@/api/chat'
 import { classifyDateBucket } from '@/components/sessionGrouping'
 import { BUILTIN_WEKNORA_ASSISTANT_ID } from '@/api/agent'
@@ -202,6 +215,8 @@ const childTabs = createChildAgentTabs()
 provide(childAgentTabsKey, childTabs)
 const assistant = useAssistantStore()
 const auth = useAuthStore()
+const embeddedHost = isEmbeddedAssistantHost()
+const overlayTarget = computed(() => getAssistantOverlayTarget())
 useAssistantDataChange(() => { void auth.refreshFromAuthMe() }, { areas: ['workspace'] })
 const conversationOwner = computed(() => `${auth.user?.id}:${auth.effectiveTenantId}`)
 const assistantName = computed(() => assistant.displayName || t('assistant.title'))
@@ -250,7 +265,11 @@ const resize = (delta: number) => assistant.setWidth(resizeStartWidth - delta)
 // Page overlays (drawers, dialogs, side panels) stop at a docked panel's edge
 // instead of covering it: TDesign's in the unscoped styles below, ours by
 // reading --assistant-dock-width in their own styles.
-watch([docked, panelWidth], ([isDocked, width]) => {
+watch([docked, panelWidth, () => assistant.visible, effectiveLayout], ([isDocked, width, isOpen, layout]) => {
+  if (embeddedHost) {
+    notifyAssistantLayoutChange({ open: isOpen, layout, width })
+    return
+  }
   if (typeof document === 'undefined') return
   const root = document.documentElement
   root.classList.toggle('has-assistant-dock', isDocked)
@@ -284,6 +303,21 @@ const welcomeContent = computed(() => {
     starters: [t('assistant.starters.releaseHighlights'), t('assistant.starters.gettingStarted'), t('assistant.starters.workflow')],
   }
   if (!assistant.pageAccess || !assistant.contextAttached) return general
+  const snap = assistant.hostSnapshot
+  if (snap) {
+    const scope = snap.scope_label ? `${snap.title}（${snap.scope_label}）` : snap.title
+    const desc = snap.highlights?.length
+      ? `已读取「${scope}」实时摘要：${snap.highlights[0]}`
+      : `已读取「${scope}」当前页面数据，可以直接提问或整理阶段成果。`
+    return {
+      description: desc,
+      starters: [
+        `概括「${snap.title}」当前核心进展与待关注事项`,
+        `基于「${scope}」数据整理阶段成果简报（缺失项标暂缺数据）`,
+        `检查当前是否存在待补齐的数据或逾期计划`,
+      ],
+    }
+  }
   const c = assistant.pageContext
   // An open resource or settings dialog takes precedence over the page behind it.
   if (c?.messageId) return {
@@ -387,16 +421,18 @@ const hostScope = () => {
   const title = assistant.contextAttached ? assistant.pageTitle : ''
   const view = assistant.contextAttached ? assistant.pageView : ''
   const selection = assistant.pageSelection
+  const hostSnapshot = assistant.contextAttached ? assistant.hostSnapshot : null
   // A selection goes with one message; the next is about what is selected then.
   if (selection) assistant.setPageSelection(null)
   const focus = initialMessage.value?.sessionId === assistant.sessionId ? initialMessage.value.focus : undefined
   initialMessage.value = null
   const assistantAccess = assistant.effectiveAccessLevel
-  if (!context && !title && !view && !selection) return { knowledgeBaseIds: [], pageContext: null, assistantAccess }
+  if (!context && !title && !view && !selection && !hostSnapshot) return { knowledgeBaseIds: [], pageContext: null, assistantAccess }
   const pageContext: PageContextPayload = context ? toPageContextPayload(focus ? { ...context, ...focus } : context) : {}
   if (title) pageContext.title = title
   if (view) pageContext.view = view
   if (selection) pageContext.selection = toPageSelectionPayload(selection)
+  if (hostSnapshot) pageContext.host_snapshot = hostSnapshot
   return {
     knowledgeBaseIds: [],
     pageContext,
@@ -404,12 +440,20 @@ const hostScope = () => {
   }
 }
 
-const welcomeInput = ref<{ focusInput?: () => void } | null>(null)
+const welcomeInput = ref<{ focusInput?: () => void; prefill?: (text: string) => void } | null>(null)
 watch(() => assistant.focusRequest, () => {
   showHistory.value = false
   childTabs.select('')
   if (!assistant.sessionId) welcomeInput.value?.focusInput?.()
 }, { flush: 'post' })
+watch(() => assistant.prefillMessage, (msg) => {
+  if (!msg || assistant.sessionId) return
+  assistant.takePrefillMessage()
+  showHistory.value = false
+  childTabs.select('')
+  welcomeInput.value?.prefill?.(msg.text)
+  welcomeInput.value?.focusInput?.()
+}, { flush: 'post', immediate: true })
 
 async function startConversation(query: string, focus?: AssistantOpenRequest['focus']) {
   const text = query.trim()
@@ -614,6 +658,12 @@ onUnmounted(() => {
     border-radius: var(--app-radius-lg);
     box-shadow: var(--td-shadow-3);
     overflow: hidden;
+
+    &.is-embedded-host {
+      // Inside #weknora-assistant-overlays (z-index: 2300, below host modal dialogs 2350-2600).
+      // Stay at 2400 so WeKnora's own t-dialog (2500) and popups remain above the panel.
+      z-index: 2400;
+    }
 
     .assistant-panel__header {
       cursor: grab;

@@ -569,7 +569,7 @@ const SUMFEN_LOGIN_URL = import.meta.env.DEV
 export async function sumfenAutoLogin(
   headers: SumfenLoginHeaders,
   baseUrl?: string,
-): Promise<{ success: boolean; loginData?: SumfenRawLoginData }> {
+): Promise<{ success: boolean; loginData?: SumfenRawLoginData; status?: number; error?: string }> {
   try {
     const reqHeaders: Record<string, string> = { 'Content-Type': 'application/json' }
     if (headers.cid) reqHeaders['cid'] = headers.cid
@@ -577,6 +577,7 @@ export async function sumfenAutoLogin(
     if (headers['terminal-id']) reqHeaders['terminal-id'] = headers['terminal-id']
     if (headers['entity-id']) reqHeaders['entity-id'] = headers['entity-id']
     if (headers['entity-info-id']) reqHeaders['entity-info-id'] = headers['entity-info-id']
+    if ((headers as Record<string, string | undefined>)['terminal-type']) reqHeaders['terminal-type'] = (headers as Record<string, string>)['terminal-type']
 
     const instanceId = window.__RUNTIME_CONFIG__?.SUMFEN_INSTANCE_ID?.trim()
       || __SUMFEN_INSTANCE_ID__?.trim()
@@ -589,14 +590,17 @@ export async function sumfenAutoLogin(
       headers: reqHeaders,
       body: JSON.stringify({ instance_id: instanceId }),
     })
+    if (res.ok === false) {
+      return { success: false, status: res.status, error: `HTTP ${res.status}` }
+    }
     const data: SumfenLoginResponse = await res.json()
     // code 非零且含 token/user/tenant 时视为成功（实测 code=1 表示成功）
     if (data.data?.token && data.data.raw?.user && data.data.raw?.active_tenant) {
       return { success: true, loginData: data.data.raw }
     }
-    return { success: false }
-  } catch {
-    return { success: false }
+    return { success: false, status: res.status, error: data.msg || '无法获取 WeKnora 登录状态' }
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : '网络请求失败' }
   }
 }
 

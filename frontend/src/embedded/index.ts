@@ -37,6 +37,11 @@ export function createEmbeddedClient(options: EmbeddedOptions): EmbeddedClient {
     authenticate: async identity => (await runtime()).authenticate(identity),
     mount: async (element, path) => (await runtime()).mount(element, path),
     deactivate: element => { void pending?.then(value => value.deactivate(element), () => {}) },
+    mountAssistant: async element => (await runtime()).mountAssistant(element),
+    unmountAssistant: () => { void pending?.then(value => value.unmountAssistant(), () => {}) },
+    setHostPageContext: snapshot => { void pending?.then(value => value.setHostPageContext(snapshot), () => {}) },
+    openAssistant: async openOptions => (await runtime()).openAssistant(openOptions),
+    closeAssistant: () => { void pending?.then(value => value.closeAssistant(), () => {}) },
     listSessions: async (page, signal, keyword) => (await runtime()).listSessions(page, signal, keyword),
     clear: async () => { if (pending) await (await pending).clear() },
     destroy: async () => {

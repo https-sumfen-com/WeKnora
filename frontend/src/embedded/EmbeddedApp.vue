@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import ProtectedResourcePreview from '../components/ProtectedResourcePreview.vue'
 import ManualKnowledgeEditor from '../components/manual-knowledge-editor.vue'
 import UploadConfirmHost from '../components/UploadConfirmHost.vue'
+import AssistantLauncher from '../components/assistant/AssistantLauncher.vue'
 import zhCN from 'tdesign-vue-next/esm/locale/zh_CN'
 import enUS from 'tdesign-vue-next/esm/locale/en_US'
 
@@ -20,5 +21,6 @@ const config = computed(() => ({
     <ManualKnowledgeEditor />
     <ProtectedResourcePreview />
     <UploadConfirmHost />
+    <AssistantLauncher />
   </t-config-provider>
 </template>

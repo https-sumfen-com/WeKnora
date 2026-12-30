@@ -6,9 +6,11 @@
         </div>
         <!-- WeKnora 助手：停靠时作为布局右栏挤压页面，悬浮时浮在页面上；都不加遮罩，
              跨页面保留会话，从侧栏、右侧边缘按钮或命令面板唤出（设置里可选） -->
-        <AssistantPanel />
-        <AssistantLauncher />
-        <AssistantPageBridge />
+        <template v-if="!embeddedAssistantHost">
+            <AssistantPanel />
+            <AssistantLauncher />
+            <AssistantPageBridge />
+        </template>
         <div class="upload-mask" v-show="ismask">
             <UploadMask></UploadMask>
         </div>
@@ -24,6 +26,7 @@
 </template>
 <script setup lang="ts">
 import Menu from '@/components/menu.vue'
+import { isEmbeddedAssistantHost } from '@/utils/assistantHostBridge'
 import { isEmbeddedTarget } from '@/embedded/environment'
 import { ref, onMounted, onUnmounted, nextTick, provide, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router'
@@ -51,6 +54,7 @@ let ismask = ref(false)
 const { t } = useI18n();
 
 const isRouterAlive = ref(true)
+const embeddedAssistantHost = isEmbeddedAssistantHost()
 const reloadApp = () => {
     isRouterAlive.value = false
     nextTick(() => {

@@ -3,7 +3,9 @@ import { ref, onUnmounted } from 'vue';
 import { generateRandomString } from '@/utils/index';
 import i18n from '@/i18n';
 import { getApiBaseUrl } from '@/utils/api-base';
+import { getHostCallerHeaders } from '@/utils/assistantHostBridge';
 import type { AssistantAccessLevel } from '@/api/assistant';
+import type { HostPageSnapshot } from '@/types/assistantHost';
 export type { CollaborationStatus, CollaborationTaskStatus, CollaborationProgress,
   CollaborationStatusStreamEvent, ProgressStreamEvent, AgentStepRecord, ChatHistoryMessage } from './streamTypes';
 import {
@@ -35,6 +37,8 @@ export interface PageContextPayload {
   /** The dialog or drawer open over the page. */
   view?: string
   selection?: PageSelectionPayload
+  /** Client-reported view summary from the embedding host page. */
+  host_snapshot?: HostPageSnapshot
 }
 
 export interface PageSelectionPayload {
@@ -240,6 +244,7 @@ export function useStream() {
           "Authorization": embedToken ? `Embed ${embedToken}` : `Bearer ${authToken}`,
           "Accept-Language": i18n.global.locale?.value || localStorage.getItem('locale') || 'zh-CN',
           "X-Request-ID": requestID,
+          ...getHostCallerHeaders(),
           ...(!embedToken && tenantIdHeader ? { "X-Tenant-ID": tenantIdHeader } : {}),
           ...(params.embed_session_sig ? { "X-Embed-Session": params.embed_session_sig } : {}),
           ...(params.embed_visitor_id ? { "X-Embed-Visitor": params.embed_visitor_id } : {}),

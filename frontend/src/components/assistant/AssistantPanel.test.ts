@@ -62,6 +62,7 @@ async function fixture(
   const localStorage = storage()
   const stores = evaluate(storeScript, {
     vue, pinia, './auth': { useAuthStore: () => auth }, '@/api/assistant': assistantApi,
+    '@/utils/assistantHostBridge': { isEmbeddedAssistantHost: () => false },
   }, { sessionStorage, localStorage })
   const storeRoot = pinia.createPinia()
   pinia.setActivePinia(storeRoot)
@@ -112,6 +113,12 @@ async function fixture(
     './AssistantContextMenu.vue': emptyComponent,
     './AssistantSelectionChip.vue': emptyComponent,
     './AssistantAccessPicker.vue': emptyComponent,
+    './StageReportActionBar.vue': emptyComponent,
+    '@/utils/assistantHostBridge': {
+      isEmbeddedAssistantHost: () => false,
+      getAssistantOverlayTarget: () => 'body',
+      notifyAssistantLayoutChange: () => {},
+    },
     '@/api/chat': {
       createSessions: createSession,
       getSession: api.getSession || (async () => ({ success: true, data: { kind: 'assistant' } })),

@@ -3,6 +3,7 @@ import axios from "axios";
 import { generateRandomString, MAX_FILE_SIZE_MB, MAX_SKILL_BUNDLE_SIZE_MB } from "./index";
 import i18n from '@/i18n'
 import { getApiBaseUrl } from './api-base';
+import { getHostCallerHeaders } from './assistantHostBridge';
 import { embeddedSignal } from '../embedded/environment';
 import { isSkillBundleUploadUrl } from './uploadLimit';
 import { isTimeoutError, uploadTimeoutMs } from './requestTimeouts';
@@ -102,6 +103,9 @@ instance.interceptors.request.use(
       const selectedTenantId = localStorage.getItem('weknora_selected_tenant_id');
       if (selectedTenantId) {
         config.headers["X-Tenant-ID"] = selectedTenantId;
+      }
+      if (typeof config.url === 'string' && config.url.includes('/api/v1/agent/prompts/')) {
+        Object.assign(config.headers, getHostCallerHeaders());
       }
     }
     
