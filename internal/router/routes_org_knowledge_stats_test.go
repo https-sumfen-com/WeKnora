@@ -35,6 +35,7 @@ func TestOrgKnowledgeStatsRoutePolicyAndRBAC(t *testing.T) {
 	g := &rbacGuards{cfg: cfg}
 
 	var callerRole types.TenantRole
+	var apiKeyScope *types.TenantAPIKeyScope
 	engine := gin.New()
 	engine.Use(func(c *gin.Context) {
 		ctx := context.WithValue(c.Request.Context(), types.CallerContextKey, types.Caller{
@@ -42,18 +43,22 @@ func TestOrgKnowledgeStatsRoutePolicyAndRBAC(t *testing.T) {
 			UserID:   "u-1",
 			Role:     callerRole,
 		})
+		if apiKeyScope != nil {
+			ctx = types.WithTenantAPIKeyScope(ctx, *apiKeyScope)
+		}
 		c.Request = c.Request.WithContext(ctx)
 		c.Set(types.TenantIDContextKey.String(), uint64(1))
 		c.Next()
 	})
 	v1 := engine.Group("/api/v1")
+	v1.Use(g.ensureAPIKeyAuthorizer().Middleware())
 	RegisterOrganizationRoutes(v1, &handler.OrganizationHandler{}, g)
 	RegisterOrgKnowledgeStatsRoutes(v1, handler.NewOrgKnowledgeStatsHandler(stubStatsServiceForRouter{}), g)
 
-	// Verify API-key policy matches /organizations/:id/shared-knowledge-bases.
+	// Verify API-key policy matches /organizations/:id/members (no retrieve capability).
 	policy := mustLookupAPIKeyPolicy(t, g, http.MethodGet, "/api/v1/organizations/:id/knowledge-contribution-stats")
 	require.True(t, policy.RequireFullAccess)
-	require.True(t, policyHasCapability(policy, types.APIKeyCapabilityRetrieve))
+	require.False(t, policyHasCapability(policy, types.APIKeyCapabilityRetrieve))
 	require.True(t, policyHasCapability(policy, types.APIKeyCapabilityManageSpaces))
 	require.False(t, policyHasCapability(policy, types.APIKeyCapabilityIngest))
 
@@ -62,15 +67,50 @@ func TestOrgKnowledgeStatsRoutePolicyAndRBAC(t *testing.T) {
 		g.assertAPIKeyPoliciesMatchRoutes(engine)
 	})
 
-	// Empty / non-member role must be rejected by g.Viewer() when RBAC is enabled.
-	callerRole = ""
+	// Retrieve-only API key must be rejected (prevents reading member email PII).
+	callerRole = types.TenantRoleViewer
+	apiKeyScope = &types.TenantAPIKeyScope{
+		ScopeType:    types.APIKeyScopeTenant,
+		Capabilities: types.StringArray{string(types.APIKeyCapabilityRetrieve)},
+	}
 	rec := httptest.NewRecorder()
 	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/organizations/org-1/knowledge-contribution-stats", nil))
 	require.Equal(t, http.StatusForbidden, rec.Code)
 
-	// Viewer role passes RBAC guard and reaches handler.
-	callerRole = types.TenantRoleViewer
+	// manage_spaces API key passes API-key gate and reaches handler.
+	apiKeyScope = &types.TenantAPIKeyScope{
+		ScopeType:    types.APIKeyScopeTenant,
+		Capabilities: types.StringArray{string(types.APIKeyCapabilityManageSpaces)},
+	}
 	rec = httptest.NewRecorder()
 	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/organizations/org-1/knowledge-contribution-stats", nil))
 	require.Equal(t, http.StatusOK, rec.Code)
+
+	// full_access API key passes API-key gate and reaches handler.
+	apiKeyScope = &types.TenantAPIKeyScope{
+		ScopeType:  types.APIKeyScopeTenant,
+		FullAccess: true,
+	}
+	rec = httptest.NewRecorder()
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/organizations/org-1/knowledge-contribution-stats", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	// JWT caller: empty / non-member role must be rejected by g.Viewer() when RBAC is enabled.
+	apiKeyScope = nil
+	callerRole = ""
+	rec = httptest.NewRecorder()
+	engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/organizations/org-1/knowledge-contribution-stats", nil))
+	require.Equal(t, http.StatusForbidden, rec.Code)
+
+	// JWT Viewer+ roles pass RBAC guard and reach handler.
+	for _, role := range []types.TenantRole{
+		types.TenantRoleViewer,
+		types.TenantRoleContributor,
+		types.TenantRoleAdmin,
+	} {
+		callerRole = role
+		rec = httptest.NewRecorder()
+		engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/organizations/org-1/knowledge-contribution-stats", nil))
+		require.Equal(t, http.StatusOK, rec.Code, "role=%s should be allowed", role)
+	}
 }

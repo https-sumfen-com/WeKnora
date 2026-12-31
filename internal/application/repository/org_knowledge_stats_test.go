@@ -53,6 +53,7 @@ func TestOrgKnowledgeStatsRepository_QueryAndTxOptions(t *testing.T) {
 	pgSQL, pgOpts := orgKnowledgeAttributionQueryAndTxOpts("postgres")
 	require.Contains(t, pgSQL, "DISTINCT ON (al.target_id)")
 	require.Contains(t, pgSQL, "ORDER BY al.target_id, al.created_at ASC, al.id ASC")
+	require.Contains(t, pgSQL, "al.target_type = ?")
 	require.NotContains(t, pgSQL, "u.deleted_at")
 	require.NotNil(t, pgOpts)
 	require.Equal(t, sql.LevelRepeatableRead, pgOpts.Isolation)
@@ -60,6 +61,7 @@ func TestOrgKnowledgeStatsRepository_QueryAndTxOptions(t *testing.T) {
 
 	sqliteSQL, sqliteOpts := orgKnowledgeAttributionQueryAndTxOpts("sqlite")
 	require.Contains(t, sqliteSQL, "ROW_NUMBER() OVER")
+	require.Contains(t, sqliteSQL, "al.target_type = ?")
 	require.NotContains(t, sqliteSQL, "u.deleted_at")
 	require.NotNil(t, sqliteOpts)
 	require.True(t, sqliteOpts.ReadOnly)
@@ -126,9 +128,10 @@ func TestOrgKnowledgeStatsRepository_ListKnowledgeAttributionByKBIDs(t *testing.
 		 (41, 1, 'u-active',  'knowledge.created', 'knowledge_base', 'kb-2', 'knowledge', 'k-empty-actor', ?),
 		 -- k-missing-user: actor does not exist in users table -> unattributed
 		 (50, 1, 'api-key:9', 'knowledge.created', 'knowledge_base', 'kb-2', 'knowledge', 'k-missing-user', ?),
-		 -- k-wrong-scope: wrong action or wrong scope_type -> ignored (unattributed)
+		 -- k-wrong-scope: wrong action, wrong scope_type, or wrong target_type (e.g. faq_entry) -> ignored (unattributed)
 		 (60, 1, 'u-active',  'knowledge.updated', 'knowledge_base', 'kb-2', 'knowledge', 'k-wrong-scope', ?),
 		 (61, 1, 'u-active',  'knowledge.created', 'tenant',         '1',    'knowledge', 'k-wrong-scope', ?),
+		 (62, 1, 'u-active',  'knowledge.created', 'knowledge_base', 'kb-2', 'faq_entry', 'k-wrong-scope', ?),
 		 -- k-soft-deleted: doc itself is soft-deleted -> must not appear
 		 (70, 1, 'u-active',  'knowledge.created', 'knowledge_base', 'kb-1', 'knowledge', 'k-soft-deleted', ?)`,
 		base.Add(2*time.Hour), base.Add(1*time.Hour),
@@ -136,7 +139,7 @@ func TestOrgKnowledgeStatsRepository_ListKnowledgeAttributionByKBIDs(t *testing.
 		base.Add(3*time.Hour),
 		base.Add(5*time.Hour), base.Add(6*time.Hour),
 		base.Add(6*time.Hour),
-		base.Add(7*time.Hour), base.Add(7*time.Hour),
+		base.Add(7*time.Hour), base.Add(7*time.Hour), base.Add(7*time.Hour),
 		base.Add(8*time.Hour),
 	).Error)
 

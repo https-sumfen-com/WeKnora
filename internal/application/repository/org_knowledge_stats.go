@@ -9,7 +9,10 @@ import (
 	"gorm.io/gorm"
 )
 
-const orgKnowledgeAuditScopeKB = "knowledge_base"
+const (
+	orgKnowledgeAuditScopeKB         = "knowledge_base"
+	orgKnowledgeAuditTargetKnowledge = "knowledge"
+)
 
 // postgresOrgKnowledgeAttributionSQL selects each active knowledge row in the
 // given knowledge bases and joins the earliest knowledge.created audit event
@@ -31,6 +34,7 @@ earliest_audit AS (
 	JOIN active_k ak ON ak.id = al.target_id
 	WHERE al.action = ?
 	  AND al.scope_type = ?
+	  AND al.target_type = ?
 	ORDER BY al.target_id, al.created_at ASC, al.id ASC
 )
 SELECT
@@ -65,6 +69,7 @@ ranked_audit AS (
 	JOIN active_k ak ON ak.id = al.target_id
 	WHERE al.action = ?
 	  AND al.scope_type = ?
+	  AND al.target_type = ?
 ),
 earliest_audit AS (
 	SELECT target_id, actor_user_id
@@ -122,6 +127,7 @@ func (r *orgKnowledgeStatsRepository) ListKnowledgeAttributionByKBIDs(
 			kbIDs,
 			string(types.AuditActionKnowledgeCreated),
 			orgKnowledgeAuditScopeKB,
+			orgKnowledgeAuditTargetKnowledge,
 		).Scan(&rows).Error
 	}, txOpts)
 	if err != nil {
