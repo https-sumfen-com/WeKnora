@@ -1,7 +1,7 @@
 <template>
   <div ref="rootElement" class="agent-stream-display" :class="{ 'is-embedded': embeddedMode, 'is-rag-mode': ragMode, 'is-steer-prefix': session?.steerForked }">
 
-    <t-drawer v-if="selectedChild && !childAgentTabs" attach="body" :close-btn="true" :z-index="2000" :visible="true" :header="selectedChild.displayName" size="min(680px, 95vw)" :footer="false" @close="selectedChildId = ''">
+    <t-drawer v-if="selectedChild && !childAgentTabs" :attach="overlayTarget" :close-btn="true" :z-index="2450" :visible="true" :header="selectedChild.displayName" size="min(680px, 95vw)" :footer="false" @close="selectedChildId = ''">
       <ChildAgentStream :key="selectedChild.id + ':' + selectedChild.runId" :task="selectedChild" />
     </t-drawer>
 
@@ -743,7 +743,7 @@
   <!-- Wiki Page Detail Drawer -->
   <!-- Mount on demand: a hidden TDesign drawer steals focus when each response mounts. -->
   <t-drawer v-if="wikiDrawerVisible" v-model:visible="wikiDrawerVisible" :header="wikiDrawerPage?.title || ''" size="480px" :footer="false"
-    placement="right" attach="body" :show-overlay="true" :close-btn="true" :close-on-overlay-click="true"
+    placement="right" :attach="overlayTarget" :z-index="2450" :show-overlay="true" :close-btn="true" :close-on-overlay-click="true"
     class="wiki-graph-drawer">
     <template v-if="wikiDrawerPage">
       <div class="wiki-reader-meta"
@@ -821,6 +821,7 @@ import ChatArtifactsDrawer from './ChatArtifactsDrawer.vue';
 import { isCollectingSkillArtifacts } from '@/utils/skillArtifacts';
 import { useArtifactArriveMotion } from '@/composables/useArtifactArriveMotion';
 import { useChatSandboxPanel } from '@/composables/useChatSandboxPanel';
+import { getAssistantOverlayTarget } from '@/utils/assistantHostBridge';
 import { persistedAssistantId } from '@/utils/steerStreamFork';
 import ChatMemoryStep from './ChatMemoryStep.vue';
 import { useChatMemoryRow, type UsedMemory } from '@/composables/useChatMemoryRow';
@@ -1331,6 +1332,7 @@ const protectedFileAccess = computed<ProtectedFileAccessContext | undefined>(() 
 // assistant message actually recorded files, then open the sandbox panel's
 // artifacts tab, or a session-local drawer for embedded/child conversations.
 const showArtifactDrawer = ref(false);
+const overlayTarget = computed(() => getAssistantOverlayTarget());
 const sandboxPanel = useChatSandboxPanel();
 // A child inherits the parent's injection, but that panel belongs to a different
 // session. Use the same routing condition for opening and rendering the drawer.

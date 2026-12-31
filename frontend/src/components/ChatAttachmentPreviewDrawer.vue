@@ -2,8 +2,10 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import DocumentPreview from '@/components/document-preview.vue'
 import { useChatAttachmentPreviewDrawer } from '@/composables/useChatAttachmentPreviewDrawer'
+import { getAssistantOverlayTarget } from '@/utils/assistantHostBridge'
 
 const drawer = useChatAttachmentPreviewDrawer()
+const overlayTarget = computed(() => getAssistantOverlayTarget())
 
 const MAIN_DRAWER_WIDTH_KEY = 'weknora-chat-attachment-drawer-width'
 const MAIN_DRAWER_DEFAULT_WIDTH = 654
@@ -94,7 +96,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <teleport to="body">
+  <teleport :to="overlayTarget">
     <div
       v-if="mainDrawerResizing"
       class="chat-attachment-drawer-resize-overlay"
@@ -115,9 +117,9 @@ onUnmounted(() => {
 
   <t-drawer
     :visible="visible"
-    :z-index="2000"
+    :z-index="2450"
     :size="`${mainDrawerWidth}px`"
-    attach="body"
+    :attach="overlayTarget"
     :close-btn="true"
     :footer="false"
     :class="['chat-attachment-preview-drawer', { 'chat-attachment-preview-drawer--resizing': mainDrawerResizing }]"
@@ -199,7 +201,7 @@ onUnmounted(() => {
 .chat-attachment-drawer-resize-overlay {
   position: fixed;
   inset: 0;
-  z-index: 2001;
+  z-index: 2451;
   cursor: col-resize;
 }
 
@@ -211,7 +213,7 @@ onUnmounted(() => {
   margin-left: -6px;
   // Its inline right is the drawer width; a docked assistant panel adds to it.
   margin-right: var(--assistant-dock-width, 0px);
-  z-index: 2002;
+  z-index: 2452;
   cursor: col-resize;
   display: flex;
   align-items: center;

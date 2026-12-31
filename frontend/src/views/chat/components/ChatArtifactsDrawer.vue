@@ -13,7 +13,7 @@
                 :artifacts="artifacts"
             />
     -->
-    <teleport to="body">
+    <teleport :to="overlayTarget">
         <div
             v-if="previewResizing"
             class="artifact-preview-resize-overlay"
@@ -38,8 +38,8 @@
         :class="{ 'chat-artifacts-drawer--preview': !!previewItem, 'chat-artifacts-drawer--resizing': previewResizing }"
         placement="right"
         :size="drawerSize"
-        :z-index="2000"
-        attach="body"
+        :z-index="2450"
+        :attach="overlayTarget"
         :footer="false"
         :close-btn="true"
         :close-on-overlay-click="true"
@@ -182,6 +182,7 @@ import { MessagePlugin } from 'tdesign-vue-next'
 import { downloadArtifact, listMessageArtifacts, type ArtifactMeta } from '@/api/chat'
 import { getFileIcon } from '@/utils/files'
 import { resolveFilePreviewExt } from '@/utils/filePreview'
+import { getAssistantOverlayTarget } from '@/utils/assistantHostBridge'
 import DocumentPreview from '@/components/document-preview.vue'
 
 const LIST_WIDTH = 440
@@ -207,6 +208,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const overlayTarget = computed(() => getAssistantOverlayTarget())
 const previewActions = ref<HTMLElement | null>(null)
 
 /** TDesign always follows @close with update:visible=false; swallow that when popping preview. */
@@ -340,6 +342,7 @@ watch(
             loading.value = false
         }
     },
+    { immediate: true },
 )
 
 // Clicking a second inline card while the drawer is already open should swap
@@ -593,7 +596,7 @@ onUnmounted(() => {
 .artifact-preview-resize-overlay {
     position: fixed;
     inset: 0;
-    z-index: 2001;
+    z-index: 2451;
     cursor: col-resize;
 }
 
@@ -603,8 +606,8 @@ onUnmounted(() => {
     bottom: 0;
     width: 12px;
     margin-left: -6px;
-    // This drawer belongs to the conversation and overlays the assistant too.
-    z-index: 2002;
+    // This drawer belongs to the conversation and overlays the assistant (2400) too.
+    z-index: 2452;
     cursor: col-resize;
     display: flex;
     align-items: center;
