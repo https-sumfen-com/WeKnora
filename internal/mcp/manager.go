@@ -146,12 +146,16 @@ func (m *MCPManager) GetOrCreateClient(ctx context.Context, service *types.MCPSe
 	}
 	if pending == nil {
 		lifeCtx, cancel := context.WithCancel(m.ctx)
+		// Preserve request-scoped Sumfen caller headers strictly for the initial
+		// handshake (APISIX auth sits in front of agentp-mcp) without storing
+		// user credentials on the long-lived manager context.
+		initHeaders, hasInitHeaders := types.SumfenCallerHeadersFromContext(ctx)
 		pending = &pendingMCPConnection{
 			done: make(chan struct{}), cancel: cancel, version: service.UpdatedAt, retired: retired,
 		}
 		m.connecting[key] = pending
 		config := &ClientConfig{Service: service, TenantID: tenantID, Principal: principal, OAuthRepo: m.oauthRepo}
-		go m.connectClient(lifeCtx, key, config, pending)
+		go m.connectClient(lifeCtx, key, config, pending, initHeaders, hasInitHeaders)
 	}
 	m.clientsMu.Unlock()
 	select {
@@ -163,7 +167,12 @@ func (m *MCPManager) GetOrCreateClient(ctx context.Context, service *types.MCPSe
 }
 
 func (m *MCPManager) connectClient(
-	ctx context.Context, key string, config *ClientConfig, pending *pendingMCPConnection,
+	ctx context.Context,
+	key string,
+	config *ClientConfig,
+	pending *pendingMCPConnection,
+	initHeaders types.SumfenCallerHeaders,
+	hasInitHeaders bool,
 ) {
 	// Closing a session can issue a remote DELETE. Keep it off the manager
 	// lock and the caller's goroutine, while preserving replacement order.
@@ -180,7 +189,11 @@ func (m *MCPManager) connectClient(
 		err = client.Connect(ctx)
 	}
 	if err == nil {
-		err = m.initializeClient(ctx, config.Service, client, "failed to initialize MCP client")
+		initCtx := ctx
+		if hasInitHeaders {
+			initCtx = types.WithSumfenCallerHeaders(initCtx, initHeaders)
+		}
+		err = m.initializeClient(initCtx, config.Service, client, "failed to initialize MCP client")
 	}
 	m.clientsMu.Lock()
 	// CloseClient/CloseAll may retire this attempt while it is connecting.

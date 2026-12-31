@@ -1,5 +1,7 @@
 ARG APP_BASE=172.16.1.122/weknora/weknora-app@sha256:9df48867accc69981b061da31f6ae82623a8d5cd43153bab91174ca3ef889741
 FROM ${APP_BASE}
+ARG SOURCE_REVISION=unknown
+LABEL org.opencontainers.image.revision=${SOURCE_REVISION}
 # gojieba's compiled module path differs from the runtime image's /go cache.
 ENV JIEBA_DICT_DIR=/go/pkg/mod/github.com/yanyiwu/gojieba@v1.4.7/deps/cppjieba/dict
 COPY WeKnora /app/WeKnora

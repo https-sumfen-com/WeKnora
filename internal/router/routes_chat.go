@@ -165,6 +165,18 @@ func RegisterChatRoutes(r *gin.RouterGroup, handler *session.Handler, g *rbacGua
 	}
 }
 
+// RegisterAssistantNudgeRoutes registers stateless, zero-persistence AI nudge generation.
+// Intentionally session-user only (not declared for API keys).
+func RegisterAssistantNudgeRoutes(r *gin.RouterGroup, nudgeHandler *handler.AssistantNudgeHandler, g *rbacGuards) {
+	if nudgeHandler == nil {
+		return
+	}
+	assistant := r.Group("/assistant", g.Viewer())
+	{
+		assistant.POST("/nudge", nudgeHandler.Generate)
+	}
+}
+
 // RegisterSandboxTerminalRoutes registers the interactive-terminal WebSocket.
 //
 // Like the IM callback routes this is registered BEFORE the global auth

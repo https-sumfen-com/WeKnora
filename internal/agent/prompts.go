@@ -85,16 +85,17 @@ type PageContextInfo struct {
 	Message           *PageContextMessage
 	// Title, View and Selection come from the page as the client reports it;
 	// they are what the user sees, not verified resources.
-	Title     string
-	View      string
-	Selection *types.PageSelection
+	Title        string
+	View         string
+	Selection    *types.PageSelection
+	HostSnapshot *types.HostPageSnapshot
 }
 
 // Empty reports whether nothing on the page was verified.
 func (p *PageContextInfo) Empty() bool {
 	return p == nil || (p.Page == "" && p.Agent == nil && p.KnowledgeBaseID == "" &&
 		p.Model == nil && p.MCPService == nil && p.Message == nil && p.Title == "" &&
-		p.View == "" && p.Selection == nil)
+		p.View == "" && p.Selection == nil && p.HostSnapshot == nil)
 }
 
 // PageContextModel is the model open in the model settings. It never

@@ -214,6 +214,9 @@ func NewMCPClient(config *ClientConfig) (MCPClient, error) {
 	clientCfg.SameOriginRedirectsOnly = true
 	clientCfg.Timeout = timeout
 	httpClient := secutils.NewSSRFSafeHTTPClient(clientCfg)
+	if config.Service.URL != nil {
+		httpClient.Transport = WrapCallerHeaderTransport(httpClient.Transport, *config.Service.URL)
+	}
 
 	// Build headers
 	headers := make(map[string]string)

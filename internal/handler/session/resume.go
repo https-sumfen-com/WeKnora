@@ -54,6 +54,7 @@ func (h *Handler) ResumeSuspendedRun(
 		return
 	}
 	ctx := logger.CloneContext(context.WithoutCancel(c.Request.Context()))
+	ctx = types.WithSumfenCallerHeaders(ctx, types.ExtractSumfenCallerHeaders(c.Request.Header))
 	stopLease := h.promptBroker.KeepLease(ctx, prompt.ID, prompt.OwnerInstance)
 	if err := h.awaitSuspendedRunSettled(ctx, prompt, ownerGone, ownerLeaseUntil); err != nil {
 		stopLease()

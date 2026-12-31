@@ -121,6 +121,8 @@ type PageContext struct {
 	View string `json:"view,omitempty"`
 	// Selection is the text the user selected on the page. Assistant only.
 	Selection *PageSelection `json:"selection,omitempty"`
+	// HostSnapshot is a client-reported view summary from the embedding host page.
+	HostSnapshot *HostPageSnapshot `json:"host_snapshot,omitempty"`
 }
 
 // Bounds on the view and selection a page context carries.

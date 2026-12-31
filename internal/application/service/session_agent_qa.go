@@ -304,6 +304,10 @@ func (s *sessionService) AgentQA(
 		Agent: req.CustomAgent, ModelID: effectiveModelID, SandboxConfigID: pin.ConfigID,
 	})
 
+	// Plan B: verify sono/team-monitor menu access once per turn before engine
+	// setup so both MCP directory filtering and builtin skill notes agree.
+	ctx = ResolveAgentpTeamMonitorAccess(ctx)
+
 	// Create agent engine with EventBus
 	logger.Info(ctx, "Creating agent engine")
 	engine, err := s.agentService.CreateAgentEngine(
@@ -350,6 +354,11 @@ func (s *sessionService) AgentQA(
 	if req.RunNote != "" {
 		if noted, ok := engine.(interface{ SetRunNote(string) }); ok {
 			noted.SetRunNote(req.RunNote)
+		}
+	}
+	if extra := agentpBuiltinSkillInstructions(ctx); extra != "" {
+		if appender, ok := engine.(interface{ AppendRunNote(string) }); ok {
+			appender.AppendRunNote(extra)
 		}
 	}
 	collaborating := false

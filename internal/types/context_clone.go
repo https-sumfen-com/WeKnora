@@ -110,6 +110,11 @@ var contextCloneAcrossDetach = map[ContextKey]bool{
 	GrantScopeContextKey:         true,
 	StandingGrantScopeContextKey: true,
 
+	// Per-turn Sumfen gateway caller headers (memory only, allowlisted origin).
+	// Must survive logger.CloneContext at setupSSEStream so AgentQA can probe
+	// team-monitor permissions and relay caller identity to agentp-mcp.
+	SumfenCallerHeadersContextKey: true,
+
 	// ---- Deliberately does not survive a detach ----
 	//
 	// false here is a decision, not an oversight: each of these describes one
@@ -142,6 +147,9 @@ var contextCloneAcrossDetach = map[ContextKey]bool{
 	// The authenticated MCP endpoint. Read only by the MCP tool handlers on
 	// the request context that authenticated it.
 	MCPEndpointContextKey: false,
+	// Per-turn Plan B admin grant; re-resolved fresh after SSE detach so a
+	// cached grant can never leak into unrelated detached/background work.
+	AgentpTeamMonitorAdminContextKey: false,
 }
 
 // ContextKeysClonedAcrossDetach returns the keys logger.CloneContext carries

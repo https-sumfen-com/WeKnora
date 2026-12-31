@@ -164,6 +164,12 @@ func (t *MCPTool) Execute(ctx context.Context, args json.RawMessage) (*types.Too
 	// Re-check the policy at call time as well as during registration. An agent
 	// engine may outlive a settings change, and a disabled tool must not remain
 	// callable merely because it was registered before the toggle was changed.
+	if !types.AgentpToolAllowed(ctx, t.service.ID, t.mcpTool.Name) {
+		return &types.ToolResult{
+			Success: false,
+			Error:   "FORBIDDEN_ROLE: 当前账号无权使用此管理级工具（需拥有「团队监管」菜单权限）。",
+		}, nil
+	}
 	if t.gate != nil {
 		tenantID, ok := mcpPolicyTenantID(ctx)
 		if !ok {

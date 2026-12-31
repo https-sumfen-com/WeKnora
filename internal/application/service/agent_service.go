@@ -462,21 +462,18 @@ func (s *agentService) registerMCPTools(
 	var err error
 
 	if mcpMode == "selected" {
-		if len(selectedIDs) == 0 {
-			logger.Infof(ctx, "MCP services disabled by agent config (mode: selected, no services)")
-			return
+		if len(selectedIDs) > 0 {
+			mcpServices, err = s.mcpServiceService.ListMCPServicesByIDs(ctx, tenantID, selectedIDs)
+			if err != nil {
+				logger.Warnf(ctx, "Failed to list selected MCP services: %v", err)
+			} else {
+				logger.Infof(ctx, "Using %d selected MCP services from agent config", len(mcpServices))
+			}
 		}
-		mcpServices, err = s.mcpServiceService.ListMCPServicesByIDs(ctx, tenantID, selectedIDs)
-		if err != nil {
-			logger.Warnf(ctx, "Failed to list selected MCP services: %v", err)
-			return
-		}
-		logger.Infof(ctx, "Using %d selected MCP services from agent config", len(mcpServices))
 	} else {
 		mcpServices, err = s.mcpServiceService.ListMCPServices(ctx, tenantID)
 		if err != nil {
 			logger.Warnf(ctx, "Failed to list MCP services: %v", err)
-			return
 		}
 	}
 
@@ -490,16 +487,17 @@ func (s *agentService) registerMCPTools(
 			config.MCPServices = append(config.MCPServices, svc.ID)
 		}
 	}
+	if builtinSvc := buildBuiltinAgentpMCPService(tenantID); builtinSvc != nil {
+		// Plan B: built-in agentp-mcp bypasses PlatformManaged filtering for both
+		// assistant and ordinary chats; caller headers stay stateless per request.
+		enabledServices = append(enabledServices, builtinSvc)
+		config.MCPServices = append(config.MCPServices, builtinSvc.ID)
+	}
 	if len(enabledServices) > 0 {
-		metadataService, ok := s.mcpServiceService.(interfaces.MCPMetadataService)
-		if !ok {
-			logger.Warnf(ctx, "MCP metadata storage is unavailable")
-			return
-		}
 		registered, err := tools.RegisterMCPTools(
 			ctx, toolRegistry, enabledServices, s.mcpManager, s.toolApprovalGate,
-			config.MCPAuthWaitTimeout, s.mcpServiceService.GetMCPServiceByID,
-			&tools.MCPMetadataIO{Get: metadataService.GetMCPMetadata, Put: metadataService.PersistMCPMetadata},
+			config.MCPAuthWaitTimeout, wrapAgentpMCPLookup(tenantID, s.mcpServiceService.GetMCPServiceByID),
+			resolveMCPMetadataIO(s.mcpServiceService),
 		)
 		if err != nil {
 			logger.Warnf(ctx, "Failed to register MCP directory: %v", err)
@@ -1884,6 +1882,7 @@ func (s *agentService) resolvePageContextInfo(
 		info.View = page.View
 		info.Selection = page.Selection
 	}
+	info.HostSnapshot = page.HostSnapshot
 	if kbID := page.KnowledgeBaseID; kbID != "" && targets.ContainsKB(kbID) {
 		s.resolveKnowledgeBasePageContext(ctx, page, targets, kbInfos, info)
 	}

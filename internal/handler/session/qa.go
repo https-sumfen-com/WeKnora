@@ -198,6 +198,7 @@ func uploadOnlyQuery(ctx context.Context, req *CreateKnowledgeQARequest) string 
 func (h *Handler) parseQARequest(c *gin.Context, logPrefix string) (*qaRequestContext, *CreateKnowledgeQARequest, error) {
 	receivedAt := time.Now()
 	ctx := logger.CloneContext(c.Request.Context())
+	ctx = types.WithSumfenCallerHeaders(ctx, types.ExtractSumfenCallerHeaders(c.Request.Header))
 	requestID := secutils.SanitizeForLog(c.GetString(types.RequestIDContextKey.String()))
 	logger.Infof(ctx, "[%s] TTFB:start request_id=%s received_at=%d",
 		logPrefix, requestID, receivedAt.UnixMilli())
@@ -232,6 +233,12 @@ func (h *Handler) parseQARequest(c *gin.Context, logPrefix string) (*qaRequestCo
 		)
 	}
 	request.ReasoningEffort = string(level)
+
+	if request.PageContext != nil && request.PageContext.HostSnapshot != nil {
+		if err := request.PageContext.HostSnapshot.Validate(); err != nil {
+			return nil, nil, errors.NewBadRequestError(err.Error())
+		}
+	}
 
 	// Validate syntax before session lookup or QA work, preserving the original
 	// query text. KnowledgeQA applies its XSS-pattern check later in the chat
