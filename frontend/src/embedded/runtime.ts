@@ -18,6 +18,7 @@ import { useAssistantStore } from '../stores/assistant'
 import { useUIStore } from '../stores/ui'
 import { useBrowserConnectionStore } from '../stores/browserConnection'
 import { sumfenAutoLogin, type SumfenLoginHeaders } from '../api/auth'
+import { requestAssistantNudge as callAssistantNudge } from '../api/assistant/nudge'
 import { getSessionsList } from '../api/chat'
 import { reloadThemeFromStorage } from '../composables/useTheme'
 import { reloadFontFromStorage } from '../composables/useFont'
@@ -242,6 +243,37 @@ export function createRuntime(options: EmbeddedOptions): EmbeddedClient {
     setHostPageContext(snapshot) {
       setActivePinia(pinia)
       useAssistantStore(pinia).setHostSnapshot(snapshot)
+    },
+    getPageSummary() {
+      const path = router.currentRoute.value.path || ''
+      if (path.startsWith('/platform/chat') || path.startsWith('/platform/creatChat')) {
+        return null
+      }
+      setActivePinia(pinia)
+      const assistant = useAssistantStore(pinia)
+      const title = (assistant.pageTitle || '').trim()
+      const view = (assistant.pageView || '').trim()
+      if (!title && !view && !path) return null
+      return {
+        title,
+        ...(view ? { view } : {}),
+        path,
+      }
+    },
+    async requestAssistantNudge(snapshot, nudgeOptions) {
+      if (!login) return null
+      await login
+      const runtimeSignal = embeddedSignal()
+      let signal = nudgeOptions?.signal
+      if (runtimeSignal && signal && typeof AbortSignal.any === 'function') {
+        signal = AbortSignal.any([runtimeSignal, signal])
+      } else if (runtimeSignal && !signal) {
+        signal = runtimeSignal
+      }
+      return callAssistantNudge(snapshot, {
+        recentBubbles: nudgeOptions?.recentBubbles,
+        signal,
+      })
     },
     async openAssistant(openOptions?: OpenAssistantOptions) {
       if (!login) throw new Error('WeKnora 尚未完成登录')

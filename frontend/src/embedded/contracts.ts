@@ -4,11 +4,17 @@ import type {
   HostPageSnapshot,
   StageReportActionPayload,
 } from '../types/assistantHost'
+import type {
+  AssistantNudgePayload,
+  RequestAssistantNudgeOptions,
+} from '../api/assistant/nudge'
 
 export type {
   AssistantLayoutState,
+  AssistantNudgePayload,
   HiddenAssistantBinding,
   HostPageSnapshot,
+  RequestAssistantNudgeOptions,
   StageReportActionPayload,
 }
 
@@ -42,6 +48,12 @@ export interface SessionSummary {
   updated_at?: string
 }
 
+export interface EmbeddedPageSummary {
+  title: string
+  view?: string
+  path: string
+}
+
 export interface EmbeddedClient {
   authenticate(identity: HostIdentity): Promise<void>
   mount(container: HTMLElement, path: string): Promise<void>
@@ -49,6 +61,11 @@ export interface EmbeddedClient {
   mountAssistant(container: HTMLElement): Promise<void>
   unmountAssistant(): void
   setHostPageContext(snapshot: HostPageSnapshot | null): void
+  getPageSummary?(): EmbeddedPageSummary | null
+  requestAssistantNudge?(
+    snapshot: HostPageSnapshot,
+    options?: RequestAssistantNudgeOptions,
+  ): Promise<AssistantNudgePayload | null>
   openAssistant(options?: OpenAssistantOptions): Promise<void>
   closeAssistant(): void
   listSessions(page: number, signal: AbortSignal, keyword?: string): Promise<{ data: SessionSummary[]; total: number }>

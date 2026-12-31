@@ -29,6 +29,7 @@ const props = withDefaults(
     trackPointer?: boolean
     running?: 'left' | 'right' | null
     gazeHint?: 'left' | 'right' | null
+    dragging?: boolean
     lookX?: number
     lookY?: number
     blinkNow?: boolean
@@ -40,6 +41,7 @@ const props = withDefaults(
     trackPointer: true,
     running: null,
     gazeHint: null,
+    dragging: false,
     lookX: undefined,
     lookY: undefined,
     blinkNow: false,
@@ -53,6 +55,7 @@ const localJump = ref(false)
 const reducedMotion = ref(false)
 const successSpark = ref(false)
 const settleDir = ref<'left' | 'right' | null>(null)
+const isDropping = ref(false)
 
 const effectiveMood = computed<AssistantMascotMood>(() =>
   localJump.value ? 'jump' : props.mood,
@@ -60,12 +63,13 @@ const effectiveMood = computed<AssistantMascotMood>(() =>
 
 const isEyesHappy = computed(
   () =>
-    effectiveMood.value === 'happy' ||
-    effectiveMood.value === 'jump' ||
-    (successSpark.value &&
-      (effectiveMood.value === 'lab' ||
-        effectiveMood.value === 'field' ||
-        effectiveMood.value === 'analyze')),
+    !props.dragging &&
+    (effectiveMood.value === 'happy' ||
+      effectiveMood.value === 'jump' ||
+      (successSpark.value &&
+        (effectiveMood.value === 'lab' ||
+          effectiveMood.value === 'field' ||
+          effectiveMood.value === 'analyze'))),
 )
 
 const isEyesClosed = computed(
@@ -104,6 +108,7 @@ let doubleBlinkTimer: number | null = null
 let jumpTimer: number | null = null
 let sparkTimer: number | null = null
 let settleTimer: number | null = null
+let dropTimer: number | null = null
 let mediaQuery: MediaQueryList | null = null
 
 function applyMotionVars(gx: number, gy: number, lean: number) {
@@ -123,6 +128,11 @@ function stopRaf() {
 
 function computeStoryGaze(now: number): [number, number] | null {
   const t = (now - animStartAt) / 1000
+  if (props.dragging) {
+    const tilt = Number.parseFloat(rootEl.value?.style.getPropertyValue('--mb-drag-tilt') || '0')
+    const gx = Math.max(-0.85, Math.min(0.85, tilt / 18))
+    return [gx, -0.32 + Math.sin(t * 7) * 0.08]
+  }
   if (props.gazeHint === 'left') {
     return [-0.82, -0.18]
   }
@@ -306,7 +316,27 @@ function triggerSettle(dir: 'left' | 'right' = 'left', durationMs = 380) {
   }, durationMs)
 }
 
-defineExpose({ triggerJump, triggerSuccessSpark, triggerSettle })
+function setDragTilt(deg: number) {
+  const el = rootEl.value
+  if (!el) return
+  const clamped = reducedMotion.value ? 0 : Math.max(-18, Math.min(18, deg))
+  el.style.setProperty('--mb-drag-tilt', `${clamped.toFixed(2)}deg`)
+}
+
+function triggerDropBounce(durationMs = 420) {
+  setDragTilt(0)
+  if (reducedMotion.value) return
+  if (dropTimer !== null) window.clearTimeout(dropTimer)
+  isDropping.value = false
+  void rootEl.value?.offsetWidth
+  isDropping.value = true
+  dropTimer = window.setTimeout(() => {
+    isDropping.value = false
+    dropTimer = null
+  }, durationMs)
+}
+
+defineExpose({ triggerJump, triggerSuccessSpark, triggerSettle, setDragTilt, triggerDropBounce })
 
 function handleReducedMotionChange(event: MediaQueryListEvent) {
   reducedMotion.value = event.matches
@@ -316,6 +346,8 @@ function handleReducedMotionChange(event: MediaQueryListEvent) {
     localJump.value = false
     successSpark.value = false
     settleDir.value = null
+    isDropping.value = false
+    setDragTilt(0)
   } else {
     scheduleNextBlink()
   }
@@ -329,6 +361,7 @@ watch(
     () => props.trackPointer,
     () => props.running,
     () => props.gazeHint,
+    () => props.dragging,
     effectiveMood,
   ],
   () => {
@@ -363,6 +396,7 @@ onBeforeUnmount(() => {
   if (jumpTimer !== null) window.clearTimeout(jumpTimer)
   if (sparkTimer !== null) window.clearTimeout(sparkTimer)
   if (settleTimer !== null) window.clearTimeout(settleTimer)
+  if (dropTimer !== null) window.clearTimeout(dropTimer)
   mediaQuery?.removeEventListener('change', handleReducedMotionChange)
   window.removeEventListener('pointermove', onPointerMove)
   document.removeEventListener('pointerleave', onPointerLeaveWindow)
@@ -387,6 +421,8 @@ onBeforeUnmount(() => {
         'is-anticipate-right': !running && gazeHint === 'right',
         'is-settle-left': settleDir === 'left',
         'is-settle-right': settleDir === 'right',
+        'is-dragging': dragging,
+        'is-dropping': isDropping,
       },
     ]"
     :style="{ width: `${size}px`, height: `${size}px` }"
@@ -394,7 +430,11 @@ onBeforeUnmount(() => {
   >
     <span class="wk-mb__shadow" />
 
-    <span v-if="running && !reducedMotion" class="wk-mb__trail" :class="`is-${running}`">
+    <span
+      v-if="(running || dragging) && !reducedMotion"
+      class="wk-mb__trail"
+      :class="dragging ? 'is-drag' : `is-${running}`"
+    >
       <span class="wk-mb__trail-dot wk-mb__trail-dot--1" />
       <span class="wk-mb__trail-dot wk-mb__trail-dot--2" />
       <span class="wk-mb__trail-dot wk-mb__trail-dot--3" />
@@ -499,7 +539,12 @@ onBeforeUnmount(() => {
               stroke-linecap="round"
             />
             <circle
-              v-else-if="effectiveMood === 'thinking' || effectiveMood === 'lab' || effectiveMood === 'scan'"
+              v-else-if="
+                dragging ||
+                effectiveMood === 'thinking' ||
+                effectiveMood === 'lab' ||
+                effectiveMood === 'scan'
+              "
               cx="38.2"
               cy="43.8"
               r="1.9"
@@ -916,7 +961,8 @@ onBeforeUnmount(() => {
 .wk-mb.is-scan .wk-mb__belly-pulse,
 .wk-mb.is-analyze .wk-mb__belly-pulse,
 .wk-mb.is-running-left .wk-mb__belly-pulse,
-.wk-mb.is-running-right .wk-mb__belly-pulse {
+.wk-mb.is-running-right .wk-mb__belly-pulse,
+.wk-mb.is-dragging .wk-mb__belly-pulse {
   opacity: 1;
   animation: wk-mb-belly-fast 1.05s ease-in-out infinite;
 }
@@ -1040,6 +1086,52 @@ onBeforeUnmount(() => {
 
 .wk-mb.is-settle-right .wk-mb__character {
   animation: wk-mb-settle-right 380ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.wk-mb.is-dragging .wk-mb__character {
+  filter: drop-shadow(0 16px 24px rgb(16 74 68 / 28%));
+  transform: translateY(-10px) scale(1.06, 0.96) rotate(var(--mb-drag-tilt, 0deg));
+  transition: transform 80ms ease-out, filter 160ms ease;
+  animation: none;
+}
+
+.wk-mb.is-dragging .wk-mb__shadow {
+  opacity: 0.24;
+  transform: translateX(-50%) scaleX(0.58) translateY(8px);
+  transition: transform 160ms ease, opacity 160ms ease;
+  animation: none;
+}
+
+.wk-mb.is-dragging .wk-mb__eye {
+  transform: scaleY(1.12);
+}
+
+.wk-mb.is-dragging .wk-mb__cheek {
+  fill-opacity: 0.32;
+}
+
+.wk-mb__trail.is-drag .wk-mb__trail-dot {
+  animation: wk-trail-lift 900ms ease-out infinite;
+}
+
+.wk-mb__trail.is-drag .wk-mb__trail-dot--1 {
+  left: 8px;
+}
+
+.wk-mb__trail.is-drag .wk-mb__trail-dot--2 {
+  right: 10px;
+}
+
+.wk-mb__trail.is-drag .wk-mb__trail-dot--3 {
+  left: 28px;
+}
+
+.wk-mb.is-dropping .wk-mb__character {
+  animation: wk-mb-drop-bounce 420ms cubic-bezier(0.22, 1, 0.36, 1) 1;
+}
+
+.wk-mb.is-dropping .wk-mb__shadow {
+  animation: wk-mb-shadow-drop 420ms cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
 
 .wk-mb.is-jump .wk-mb__character {
@@ -1621,6 +1713,55 @@ onBeforeUnmount(() => {
   100% {
     opacity: 1;
     transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes wk-trail-lift {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.6);
+  }
+  30% {
+    opacity: 0.78;
+    transform: translateY(4px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.35);
+  }
+}
+
+@keyframes wk-mb-drop-bounce {
+  0% {
+    transform: translateY(-10px) scale(0.96, 1.05);
+  }
+  38% {
+    transform: translateY(2px) scale(1.08, 0.92);
+  }
+  68% {
+    transform: translateY(-2.5px) scale(0.98, 1.02);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+
+@keyframes wk-mb-shadow-drop {
+  0% {
+    opacity: 0.28;
+    transform: translateX(-50%) scaleX(0.64);
+  }
+  38% {
+    opacity: 1;
+    transform: translateX(-50%) scaleX(1.1);
+  }
+  68% {
+    opacity: 0.84;
+    transform: translateX(-50%) scaleX(0.94);
+  }
+  100% {
+    opacity: 0.94;
+    transform: translateX(-50%) scaleX(1);
   }
 }
 
