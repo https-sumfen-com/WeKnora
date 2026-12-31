@@ -446,14 +446,24 @@ watch(() => assistant.focusRequest, () => {
   childTabs.select('')
   if (!assistant.sessionId) welcomeInput.value?.focusInput?.()
 }, { flush: 'post' })
-watch(() => assistant.prefillMessage, (msg) => {
+const applyPendingPrefill = () => {
+  const msg = assistant.prefillMessage
   if (!msg || assistant.sessionId) return
-  assistant.takePrefillMessage()
   showHistory.value = false
   childTabs.select('')
-  welcomeInput.value?.prefill?.(msg.text)
-  welcomeInput.value?.focusInput?.()
-}, { flush: 'post', immediate: true })
+  const input = welcomeInput.value
+  if (!input?.prefill) return
+  assistant.takePrefillMessage()
+  input.prefill(msg.text)
+  input.focusInput?.()
+}
+watch(
+  [() => assistant.prefillMessage, welcomeInput, () => assistant.visible],
+  () => {
+    applyPendingPrefill()
+  },
+  { flush: 'post', immediate: true },
+)
 
 async function startConversation(query: string, focus?: AssistantOpenRequest['focus']) {
   const text = query.trim()
