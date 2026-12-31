@@ -308,9 +308,9 @@ type AuditConfig struct {
 	// RetentionDays is how many days of audit history to keep. Older
 	// rows are deleted by a daily background sweep.
 	//   > 0 — purge rows whose created_at < NOW() - retention_days.
-	//   = 0 — disable purge entirely (the pre-rollout default).
+	//   = 0 — disable purge entirely (retain audit history indefinitely).
 	//   < 0 — invalid; ValidateConfig rejects it.
-	// Default: 90 (set by applyAuditDefaults when the section is omitted).
+	// Default: 0 (set by applyAuditDefaults when the section is omitted).
 	RetentionDays int `yaml:"retention_days" json:"retention_days"`
 }
 
@@ -998,26 +998,29 @@ func applyAuthAndTenantDefaults(cfg *Config) {
 //
 // Defaults:
 //   - When the `audit:` section is omitted entirely from YAML,
-//     RetentionDays = 90 (purge rows older than 90 days).
+//     RetentionDays = 0 (retain audit history indefinitely; purge disabled).
 //
 // Operator intent is otherwise preserved: an explicit
-// `audit.retention_days: 0` in YAML means "disable the purge", which
-// is a supported posture for compliance use cases that handle archival
-// off-database.
+// `audit.retention_days` in YAML is kept as configured.
 //
 // Env overrides (when set and parseable; out-of-range is ignored):
-//   - WEKNORA_AUDIT_RETENTION_DAYS (non-negative integer)
+//   - WEKNORA_AUDIT_RETENTION_DAYS (non-negative integer; primary)
+//   - AUDIT_LOG_RETENTION_DAYS (non-negative integer; fallback alias)
 func applyAuditDefaults(cfg *Config) {
-	// Section omitted entirely -> apply the default and no env wiring
-	// is needed for the most common path.
+	// Section omitted entirely -> retain indefinitely by default so
+	// historical attribution (e.g. knowledge.created) is not purged
+	// unless an operator opts into a retention window.
 	if cfg.Audit == nil {
-		cfg.Audit = &AuditConfig{RetentionDays: 90}
+		cfg.Audit = &AuditConfig{RetentionDays: 0}
 	}
 
 	// Env override always wins, but only when explicitly set so a
-	// stale shell variable doesn't suddenly disable the purge for a
-	// future deployment that committed a real value.
-	if value := strings.TrimSpace(os.Getenv("WEKNORA_AUDIT_RETENTION_DAYS")); value != "" {
+	// stale shell variable doesn't unexpectedly change retention.
+	value := strings.TrimSpace(os.Getenv("WEKNORA_AUDIT_RETENTION_DAYS"))
+	if value == "" {
+		value = strings.TrimSpace(os.Getenv("AUDIT_LOG_RETENTION_DAYS"))
+	}
+	if value != "" {
 		if n, err := strconv.Atoi(value); err == nil && n >= 0 {
 			cfg.Audit.RetentionDays = n
 		}
