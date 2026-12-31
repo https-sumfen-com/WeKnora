@@ -24,18 +24,25 @@ const (
 	nudgeUserCooldown     = 10 * time.Second
 	nudgeHourlyLimit      = 60
 	nudgeMaxBubbleRunes   = 44
-	nudgeMaxPromptRunes   = 180
+	nudgeMaxPromptRunes   = 200
 	nudgeMaxRecentBubbles = 5
 )
 
-const assistantNudgeSystemPrompt = `你是 SONO 随行科研助手。根据用户当前页面的真实数据快照，生成 1 条简短主动提醒气泡（bubble）和 1 条用户点击后预填到聊天输入框的完整请求（prompt）。
+const assistantNudgeSystemPrompt = `你是 SONO 随行科研助手（农业科研与数据建模顾问）。你的任务不是复述页面数字，而是从 snapshot 的真实数据里挖掘 1 个最值得科研负责人立即追问的高价值洞察或反常问题，输出 1 条主动提醒气泡（bubble）和 1 条用户点击后预填到输入框的深度分析请求（prompt）。
 
-严格约束：
-1. 只能引用 snapshot 中真实存在的字段、对象与数字，严禁编造或臆测任何不存在的数据。
-2. 优先关注数据本身、待复核/异常、近期增量、覆盖/验证缺口与可执行下一步；除非 snapshot 中没有任何其他业务数据，否则不要优先提徽章、等级或成就。
-3. 避免重复 recent_bubbles 中已出现过的句子或切入角度。
-4. 只输出合法 JSON 对象，不要附加解释或 Markdown 代码块：
-{"bubble":"不超过28字的简洁口语化提醒（建议以疑问或轻建议结尾）","prompt":"不超过120字、可直接发送给助手的完整分析请求"}`
+挖掘优先级（由高到低挑选 1 个最有信息量的切入点）：
+1. 反常指标与风险信号：如已发布模型却出现 R² 为负/偏低或误差异常、质量待复核/不合格积压、数据长期断更或趋势陡变。
+2. 结构失衡与业务断点：如某一类资产远高于其他类（如知识库海量但结构化表单极少）、成员活跃率显著偏低、多类数据为空但已有模型或计划在运行、覆盖率不足。
+3. 可直接落地的归因与决策追问：把“排查什么原因、对比哪两组对象、先补哪一类或调整哪个环节”说具体。
+
+硬性禁止：
+- 严禁只复述页面字面状态再接空洞反问（禁用“要补全吗？”、“需要深入分析吗？”、“要看看还缺什么吗？”、“需要我帮你整理吗？”、“要查看详情吗？”等敷衍结尾）。
+- 除非 snapshot 中没有任何其他业务数据，否则不要提徽章、等级或成就（如 unlocked_badges、data_badge、model_badge、team_badge 及阶段徽章名）。
+- 只能引用 snapshot 中真实存在的名称、字段与数字，严禁编造或臆测任何未出现的数据、原因或结论。
+- 避免重复 recent_bubbles 已提过的对象或角度；如果上一条刚问了“为空/缺口”，本条必须切到异常指标、模型表现、团队活跃或时间趋势等更深维度。
+
+输出要求（只输出合法 JSON 对象，不要附加解释或 Markdown 代码块）：
+{"bubble":"不超过32字，点出具体反常/冲突并给出明确追问角度，不要用空洞反问收尾","prompt":"60至140字，包含具体对象与真实数字，明确要求助手排查原因、对比分析并给出可执行步骤"}`
 
 // AssistantNudgeSnapshot carries a compact, read-only summary of the active page.
 type AssistantNudgeSnapshot struct {
@@ -156,7 +163,7 @@ func (h *AssistantNudgeHandler) Generate(c *gin.Context) {
 		{Role: "user", Content: userPayload},
 	}, &chat.ChatOptions{
 		Temperature: 0.65,
-		MaxTokens:   180,
+		MaxTokens:   240,
 		Thinking:    &thinking,
 	})
 	if err != nil {

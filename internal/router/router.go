@@ -86,6 +86,7 @@ type RouterParams struct {
 	SkillHandler                 *handler.SkillHandler
 	PersonalMarketplaceHandler   *handler.PersonalMarketplaceHandler `optional:"true"`
 	OrganizationHandler          *handler.OrganizationHandler
+	OrgKnowledgeStatsHandler     *handler.OrgKnowledgeStatsHandler
 	IMHandler                    *handler.IMHandler
 	EmbedChannelHandler          *handler.EmbedChannelHandler
 	EmbedChannelService          interfaces.EmbedChannelService
@@ -331,6 +332,7 @@ func NewRouter(params RouterParams) *gin.Engine {
 		RegisterUserFavoriteRoutes(v1, params.UserFavoriteHandler, rbacGuards)
 		RegisterSkillRoutes(v1, params.SkillHandler, rbacGuards)
 		RegisterOrganizationRoutes(v1, params.OrganizationHandler, rbacGuards)
+		RegisterOrgKnowledgeStatsRoutes(v1, params.OrgKnowledgeStatsHandler, rbacGuards)
 		RegisterIMChannelRoutes(v1, params.IMHandler, rbacGuards)
 		RegisterEmbedChannelRoutes(v1, params.EmbedChannelHandler, rbacGuards)
 		RegisterMCPEndpointRoutes(v1, params.MCPEndpointHandler, rbacGuards)
