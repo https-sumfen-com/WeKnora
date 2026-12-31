@@ -30,9 +30,13 @@ export function createEmbeddedClient(options: EmbeddedOptions): EmbeddedClient {
   const base = new URL(options.assetsBaseUrl, window.location.href)
   configureEmbedded(options, base.href)
   let pending: Promise<EmbeddedClient> | undefined
+  let loaded: EmbeddedClient | undefined
   const runtime = () => pending ??= Promise.all([import('./runtime'), loadAssets(base)])
-    .then(([module]) => module.createRuntime(options))
-    .catch(error => { pending = undefined; throw error })
+    .then(([module]) => {
+      loaded = module.createRuntime(options)
+      return loaded
+    })
+    .catch(error => { pending = undefined; loaded = undefined; throw error })
   client = {
     authenticate: async identity => (await runtime()).authenticate(identity),
     mount: async (element, path) => (await runtime()).mount(element, path),
@@ -40,12 +44,16 @@ export function createEmbeddedClient(options: EmbeddedOptions): EmbeddedClient {
     mountAssistant: async element => (await runtime()).mountAssistant(element),
     unmountAssistant: () => { void pending?.then(value => value.unmountAssistant(), () => {}) },
     setHostPageContext: snapshot => { void pending?.then(value => value.setHostPageContext(snapshot), () => {}) },
+    getPageSummary: () => loaded?.getPageSummary?.() ?? null,
+    requestAssistantNudge: async (snapshot, nudgeOptions) =>
+      (await runtime()).requestAssistantNudge?.(snapshot, nudgeOptions) ?? null,
     openAssistant: async openOptions => (await runtime()).openAssistant(openOptions),
     closeAssistant: () => { void pending?.then(value => value.closeAssistant(), () => {}) },
     listSessions: async (page, signal, keyword) => (await runtime()).listSessions(page, signal, keyword),
     clear: async () => { if (pending) await (await pending).clear() },
     destroy: async () => {
       if (pending) await (await pending).destroy()
+      loaded = undefined
       client = undefined
     },
   }
